@@ -19,13 +19,14 @@ const PLAN_SCHEMA = object({
     evidence: text,
     nextCondition: text,
   }),
+  replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
   scene: { type: "string", enum: ["user_turn", "alone"] },
   goal: text,
   steps: { type: "array", items: object({ label: text, line: text }) },
 });
 
 const REQUESTS = {
-  check: "상황을 판단하세요. 캐릭터가 혼자라면 계획을 만들거나 이어 가세요.",
+  check: "상황을 판단하세요. 유저가 지금 대답할 수 없다면 계획을 만들거나 이어 가세요.",
   start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. scene을 alone으로 하고 계획을 만드세요.",
   another: "유저가 지금 계획 말고 다른 전개를 원합니다. scene을 alone으로 하고 목표가 다른 계획을 새로 만드세요.",
 };
@@ -93,5 +94,5 @@ export async function askClaude(apiKey, input) {
   const answer = JSON.parse(data.content.findLast((block) => block.type === "text").text);
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   const alone = answer.scene === "alone" && steps.length > 0;
-  return { story: answer.story, plan: alone ? { goal: answer.goal, steps } : null };
+  return { story: answer.story, reason: answer.replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
 }

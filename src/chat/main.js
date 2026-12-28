@@ -142,7 +142,10 @@
       // 유저 차례라고 판단해도 세워 둔 계획은 들고 있다가, 다시 혼자가 되면 고쳐 쓴다.
       if (answer.plan) plan = answer.plan;
       saveRoom(Boolean(answer.plan));
-      if (status.usesAi) addLog(answer.plan ? "AI: 캐릭터가 혼자예요 → 버튼 표시" : "AI: 유저 차례예요 → 버튼 없음");
+      if (status.usesAi) {
+        const result = answer.plan ? "AI: 캐릭터가 혼자예요 → 버튼 표시" : "AI: 유저 차례예요 → 버튼 없음";
+        addLog(`${result} (${answer.reason})`);
+      }
       setMode(answer.plan ? "ready" : "idle");
     } catch (error) {
       if (myTicket !== ticket) return;
