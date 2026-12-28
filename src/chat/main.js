@@ -122,7 +122,7 @@
   }
 
   // ---------- 계획 세우기 ----------
-  // request: check(상황 판단) / start(유저가 맡김) / another(다른 전개)
+  // request: check(상황 판단) / afterLast(마지막 단계를 마친 뒤의 상황 판단) / start(유저가 맡김) / another(다른 전개)
   async function think(request) {
     const myTicket = ++ticket;
     lastRequest = request;
@@ -133,9 +133,11 @@
       let answer;
       if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
-        const screen = Zeta.readScreen().join("\n\n");
+        const turns = Zeta.readScreen();
+        const screen = turns.join("\n\n");
+        const latest = turns.at(-1) || room?.messages.at(-1);
         if (room) room.messages = room.messages.map(markOurLine);
-        answer = await ask("makePlan", { input: { request, room, screen, plan, story, done } });
+        answer = await ask("makePlan", { input: { request, room, screen, latest, plan, story, done } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
@@ -153,9 +155,10 @@
       saveRoom(Boolean(answer.plan));
       if (status.usesAi) {
         const result = answer.plan ? "AI: 캐릭터가 혼자예요 → 버튼 표시" : "AI: 유저 차례예요 → 버튼 없음";
+        if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
         addLog(`${result} (${answer.reason})`);
       }
-      setMode(answer.plan ? "ready" : "idle");
+      setMode(answer.plan ? "ready" : "idle", !answer.plan && request === "afterLast" ? "이제 당신 차례예요" : "");
     } catch (error) {
       if (myTicket !== ticket) return;
       check.ai = `실패 (${error.message})`;
@@ -203,9 +206,10 @@
     // 보낸 단계는 항상 뺀다. 답변에 덜 담겼더라도 같은 버튼을 또 띄우면 같은 답변이 반복된다.
     if (!plan.demo) done = [...done, { label, line }].slice(-10);
     plan = Plan.completeStep(plan);
-    // AI가 있으면 답변을 읽고 남은 단계를 고친다.
-    if (plan && status.usesAi) {
-      think("check");
+    // AI가 있으면 방금 온 답변을 검토해 남은 단계를 고친다.
+    // 마지막 단계 뒤에도 정말 유저 차례가 됐는지 확인한다. 아직 혼자라면 새 계획을 세운다.
+    if (status.usesAi) {
+      think(plan ? "check" : "afterLast");
       return;
     }
     saveRoom(Boolean(plan));
