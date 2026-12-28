@@ -25,16 +25,19 @@ const PLAN_SCHEMA = object({
     nextCondition: text,
   }),
   replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
-  scene: { type: "string", enum: ["user_turn", "alone"] },
+  contact: { type: "string", enum: ["together", "reached", "none", "ended", "unreachable"] },
   goal: text,
-  steps: { type: "array", items: object({ label: text, line: text }) },
+  steps: { type: "array", items: object({ change: text, label: text, line: text }) },
 });
+
+// 유저가 지금 대답할 수 있는 상태. 버튼을 띄울지는 AI가 아니라 코드가 이것으로 정한다.
+const USER_CAN_REPLY = ["together", "reached"];
 
 const REQUESTS = {
   check: "상황을 판단하세요. 유저가 지금 대답할 수 없다면 계획을 만들거나 이어 가세요.",
   afterLast: "계획의 마지막 단계까지 보냈습니다. 유저가 대답할 수 있게 됐는지 판단하세요. 아직 아니라면 새 계획을 만드세요.",
-  start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. scene을 alone으로 하고 계획을 만드세요.",
-  another: "유저가 지금 계획 말고 다른 전개를 원합니다. scene을 alone으로 하고 목표가 다른 계획을 새로 만드세요.",
+  start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. contact와 상관없이 계획을 만드세요.",
+  another: "유저가 지금 계획 말고 다른 전개를 원합니다. contact와 상관없이 목표가 다른 계획을 새로 만드세요.",
 };
 
 function makePrompt({ request, room, screen, latest, plan, story, done }) {
@@ -101,6 +104,7 @@ export async function askClaude(apiKey, input) {
   // 답변 앞에 생각(thinking) 블록이 올 수 있어서 text 블록을 골라 읽는다.
   const answer = JSON.parse(data.content.findLast((block) => block.type === "text").text);
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
-  const alone = answer.scene === "alone" && steps.length > 0;
+  const askedByUser = input.request === "start" || input.request === "another";
+  const alone = (askedByUser || !USER_CAN_REPLY.includes(answer.contact)) && steps.length > 0;
   return { review: answer.review, story: answer.story, reason: answer.replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
 }
