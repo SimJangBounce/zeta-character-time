@@ -1,10 +1,10 @@
 // [채팅창] 버튼을 그리고, 언제 무엇을 할지 정한다.
 //
 // 상태(mode)
-//   idle     평소. 작은 "이야기 맡기기" 버튼만 보인다.
-//   thinking AI가 계획을 세우는 중
-//   ready    다음 단계 버튼이 떠 있음
-//   playing  버튼을 눌러 제타가 답변을 쓰는 중
+//   idle     평소. 아무것도 보이지 않는다. (AI가 없을 때만 "이야기 맡기기"가 보인다)
+//   thinking AI가 계획을 세우는 중. 아무것도 보이지 않는다.
+//   ready    캐릭터가 혼자라서 다음 단계 버튼이 떠 있음
+//   playing  버튼을 눌러 제타가 답변을 쓰는 중. 아무것도 보이지 않는다.
 //   failed   AI가 실패함. "다시 시도"가 보인다.
 (() => {
   // 제타 안에 있는 채팅창에서만 동작한다.
@@ -16,12 +16,13 @@
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
   let story = null; // AI가 판단한 이야기 위치
   let roomId = null;
+  let status = { roomId: null, writing: false, finished: 0, usesAi: false }; // 바깥에서 알려 주는 상태
   let notice = ""; // 유저에게 보여 줄 짧은 안내
   let lastRequest = "check"; // "다시 시도"할 때 쓸 요청
   let ticket = 0; // AI에게 물을 때마다 1씩 늘린다. 늦게 온 옛 답을 버리는 데 쓴다.
   let sentLines = []; // 숨겨야 할 지문들
   let useNarrator = true; // 지문을 내레이터 글로 보낼지
-  const check = { send: "아직", hide: "아직", ai: "아직" }; // 점검 결과
+  const check = { send: "아직", reply: "아직", hide: "아직", ai: "아직" }; // 점검 결과
 
   // background.js에 부탁하고 결과를 받는다.
   async function ask(type, data = {}) {
@@ -29,6 +30,7 @@
     if (answer?.error) throw new Error(answer.error);
     return answer?.result;
   }
+  const isWriting = () => status.writing || Zeta.isWriting();
   const getRoomInfo = () => ask("getRoomInfo").catch(() => null);
   const saveRoom = () => roomId && ask("save", { key: `room:${roomId}`, value: { plan, story } });
 
@@ -72,16 +74,12 @@
   const find = (selector) => root.querySelector(selector);
 
   function render() {
-    const labels = {
-      thinking: "다음을 떠올리는 중…",
-      playing: "이야기가 이어지는 중…",
-      ready: plan?.steps[0].label,
-    };
-    find("#label").textContent = labels[mode] || "";
+    const canStart = mode === "idle" && !status.usesAi;
+    find(".bar").hidden = isWriting() || !(canStart || mode === "ready" || mode === "failed");
+    find("#label").textContent = mode === "ready" ? plan.steps[0].label : "";
     find(".tag").hidden = mode !== "ready" || !plan.demo;
-    find("#next").hidden = !labels[mode];
-    find("#next").disabled = mode !== "ready";
-    find("#start").hidden = mode !== "idle";
+    find("#next").hidden = mode !== "ready";
+    find("#start").hidden = !canStart;
     find("#retry").hidden = mode !== "failed";
     find("#another").hidden = mode !== "ready" || Boolean(plan.demo); // 예시는 하나뿐이다
     find("#skip").hidden = mode !== "ready" || Plan.isLastStep(plan);
@@ -106,7 +104,7 @@
     try {
       const room = await getRoomInfo();
       let answer;
-      if (await ask("hasAi")) {
+      if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
         const screen = Zeta.readScreen().join("\n\n");
         answer = await ask("makePlan", { input: { request, room, screen, plan, story } });
@@ -132,29 +130,32 @@
   async function play() {
     const { line } = plan.steps[0];
     const startedRoom = roomId;
+    const finishedBefore = status.finished;
+    const isReplying = () => isWriting() || status.finished > finishedBefore;
     setMode("playing");
 
     try {
       // 보내기 전에 적어 둬야 화면에 나타나는 순간 바로 숨길 수 있다.
-      sentLines = [...sentLines, line].slice(-MAX_SAVED_LINES);
+      sentLines = [...new Set([...sentLines, line])].slice(-MAX_SAVED_LINES);
       ask("save", { key: "sentLines", value: sentLines });
-
-      await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`);
+      await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`, isReplying);
       check.send = "성공";
-      await Zeta.waitForReply();
-      check.hide = Zeta.hideLines([line]) > 0 ? "성공" : "숨길 지문을 화면에서 찾지 못함";
-      Zeta.hideLines(sentLines);
     } catch (error) {
-      // 실패한 단계는 완료로 치지 않는다. 다시 누를 수 있다.
+      // 보내지 못한 단계는 그대로 둔다. 다시 누를 수 있다.
       if (check.send !== "성공") check.send = `실패 (${error.message})`;
-      if (roomId !== startedRoom) return;
-      setMode("ready", error.message);
+      if (roomId === startedRoom) setMode("ready", error.message);
       return;
     }
+
+    // 여기부터는 이미 보낸 것이다. 문제가 생겨도 같은 지문을 또 보내지 않는다.
+    const started = await Zeta.waitUntil(isReplying, 20000);
+    const ended = started && (await waitUntilQuiet(180000));
+    check.reply = ended ? "성공" : started ? "끝을 확인하지 못함" : "시작을 확인하지 못함";
+    check.hide = Zeta.hideLines([...sentLines]) > 0 ? "성공" : "숨길 지문을 화면에서 찾지 못함";
     if (roomId !== startedRoom) return;
 
     // AI가 있으면 단계를 바로 지우지 않는다. 답변에서 정말 일어났는지 보고 AI가 뺀다.
-    if (!Plan.isLastStep(plan) && (await ask("hasAi"))) {
+    if (!Plan.isLastStep(plan) && status.usesAi) {
       think("check");
       return;
     }
@@ -164,12 +165,22 @@
     else setMode("idle", "이제 당신 차례예요");
   }
 
+  // 답변이 끝나고 잠깐(0.6초) 조용할 때까지 기다린다.
+  function waitUntilQuiet(timeout) {
+    let quietSince = null;
+    return Zeta.waitUntil(() => {
+      if (isWriting()) quietSince = null;
+      else quietSince ??= Date.now();
+      return quietSince !== null && Date.now() - quietSince > 600;
+    }, timeout);
+  }
+
   // ---------- 유저가 직접 대화했을 때 ----------
   let wasWriting = false;
 
   function watchReplies() {
     if (mode === "playing") return; // 우리가 보낸 것은 play()가 처리한다
-    const writing = Zeta.isWriting();
+    const writing = isWriting();
     if (writing && !wasWriting) onUserMessage();
     if (!writing && wasWriting) onReply();
     wasWriting = writing;
@@ -186,10 +197,11 @@
   async function onReply() {
     const wasInterrupted = interrupted;
     interrupted = false;
-    if (!(await ask("hasAi"))) return; // 체험 모드에서는 직접 시작할 때만 움직인다
+    if (!status.usesAi) return; // 체험 모드에서는 직접 시작할 때만 움직인다
 
     // 계획에 끼어든 직후이거나, 혼자가 된 것 같은 단서가 있을 때만 AI를 부른다.
-    const lastReply = Zeta.readScreen().at(-1) || "";
+    const room = await getRoomInfo();
+    const lastReply = `${Zeta.readScreen().at(-1)}\n${room?.messages.at(-1)}`;
     const planTouched = wasInterrupted && !plan?.demo;
     if (mode === "idle" && (planTouched || Plan.mayBeAlone(lastReply))) think("check");
   }
@@ -216,8 +228,10 @@
       `  화면의 대화: ${Zeta.readScreen().length}개`,
       `  받은 항목: ${room?.plotFields.join(", ") || "없음"}`,
       `2. 클릭 전송: ${check.send}`,
+      `  답변 끝 확인: ${check.reply}`,
       `3. 지문 숨기기: ${check.hide}`,
-      `4. AI: ${(await ask("hasAi")) ? check.ai : "꺼짐 (예시 계획 사용)"}`,
+      ...Zeta.describe().map((text) => `  ${text}`),
+      `4. AI: ${status.usesAi ? check.ai : "꺼짐 (예시 계획 사용)"}`,
       `  이야기 위치: ${story ? `${story.event} / ${story.position}` : "아직"}`,
       `  목표: ${plan?.goal || "없음"}`,
       `5. 표현 범위: ${room?.unlimited ? "언리밋" : "세이프"}`,
@@ -247,9 +261,13 @@
     host.style.bottom = `${innerHeight - box.getBoundingClientRect().top + 12}px`;
   }
 
-  // 다른 대화방으로 옮기면 그 방의 계획을 불러온다.
-  async function followRoom() {
-    const newRoomId = await ask("getRoomId").catch(() => null);
+  // 바깥 상태를 받아 온다. 다른 대화방으로 옮겼으면 그 방의 계획을 불러온다.
+  async function updateStatus() {
+    status = (await ask("getStatus").catch(() => null)) || status;
+    watchReplies();
+    render();
+
+    const newRoomId = status.roomId;
     if (!newRoomId || newRoomId === roomId) return;
     roomId = newRoomId;
     ticket += 1;
@@ -265,10 +283,9 @@
     document.body.append(host);
     render();
     place();
-    await followRoom();
+    await updateStatus();
     setInterval(place, 500);
-    setInterval(followRoom, 1000);
-    setInterval(watchReplies, 300);
+    setInterval(updateStatus, 300);
 
     // 대화가 새로 그려질 때마다 지문을 다시 숨긴다.
     new MutationObserver(() => Zeta.hideLines(sentLines)).observe(document.body, {

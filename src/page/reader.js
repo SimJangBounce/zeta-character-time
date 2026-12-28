@@ -85,6 +85,14 @@
       // clone()은 사본을 만든다. 우리가 실패해도 제타는 원본을 그대로 쓴다.
       promise.then((response) => read(response.clone(), kind, id, path)).catch(() => {});
     }
+    // 답변을 받기 시작한 때와 끝난 때를 알린다. 화면 모양이 바뀌어도 믿을 수 있는 신호다.
+    if (match && match[3] === "/messages/stream") {
+      post("replyStart", match[2]);
+      promise
+        .then((response) => response.clone().text())
+        .catch(() => {})
+        .then(() => post("replyEnd", match[2]));
+    }
     const api = url.match(ANY_API);
     if (api) {
       const method = args[1]?.method || "GET";

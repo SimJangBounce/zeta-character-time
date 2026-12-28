@@ -13,7 +13,10 @@ async function getApiKey() {
 
 const handlers = {
   // 같은 탭의 바깥 페이지(frameId 0, room.js)에 물어보고 답을 전한다.
-  getRoomId: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
+  getStatus: async (message, tabId) => {
+    const status = await chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+    return { ...status, usesAi: Boolean(await getApiKey()) };
+  },
   getRoomInfo: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
 
   getSignals: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
@@ -22,7 +25,6 @@ const handlers = {
   load: async ({ key }) => (await chrome.storage.local.get(`chat:${key}`))[`chat:${key}`],
   save: ({ key, value }) => chrome.storage.local.set({ [`chat:${key}`]: value }),
 
-  hasAi: async () => Boolean(await getApiKey()),
   makePlan: async ({ input }) => {
     const apiKey = await getApiKey();
     if (!apiKey) throw new Error("설정에서 API 키를 확인해 주세요");

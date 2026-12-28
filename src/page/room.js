@@ -6,6 +6,7 @@
   const rooms = {}; // { 방ID: { plot, messages } }
   const plots = {}; // { 플롯ID: 플롯 }
   const signals = {}; // 점검용: 언리밋 여부와 관련 있어 보이는 항목들
+  const reply = { writing: false, finished: 0 }; // 답변을 받는 중인지, 지금까지 몇 번 끝났는지
   let lastRoomId = null;
 
   function getRoom(id) {
@@ -17,6 +18,11 @@
     if (event.source !== window || event.data?.from !== "character-time") return;
     const { type, id, data } = event.data;
 
+    if (type === "replyStart") reply.writing = true;
+    if (type === "replyEnd") {
+      reply.writing = false;
+      reply.finished += 1;
+    }
     if (type === "signals") {
       signals[id] = data;
       return;
@@ -83,7 +89,7 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === "getRoomId") sendResponse(getRoomId());
+    if (message.type === "getStatus") sendResponse({ roomId: getRoomId(), ...reply });
     if (message.type === "getSignals") sendResponse(signals);
     if (message.type === "getRoomInfo") sendResponse(makeRoomInfo());
   });
