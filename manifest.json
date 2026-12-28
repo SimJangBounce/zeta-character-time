@@ -1,11 +1,14 @@
 {
   "manifest_version": 3,
   "name": "캐릭터의 시간 for zeta",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "유저가 할 말이 없는 순간, 캐릭터가 스스로 다음 행동을 이어 가게 하는 비공식 확장입니다.",
   "minimum_chrome_version": "116",
   "permissions": ["storage"],
-  "background": { "service_worker": "src/background.js" },
+  "host_permissions": ["https://api.anthropic.com/*"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "action": { "default_title": "캐릭터의 시간 설정" },
+  "options_page": "src/options/options.html",
   "content_scripts": [
     {
       "matches": ["https://zeta-ai.io/*"],

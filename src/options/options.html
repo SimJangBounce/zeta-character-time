@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>캐릭터의 시간 설정</title>
+    <style>
+      body { max-width: 560px; margin: 48px auto; padding: 0 20px; color: #222;
+             font: 15px/1.7 Pretendard, system-ui, sans-serif; }
+      h1 { font-size: 22px; }
+      section { margin: 20px 0; padding: 4px 20px 16px; border: 1px solid #ddd; border-radius: 12px; }
+      h2 { font-size: 16px; }
+      label { display: block; margin: 10px 0; }
+      input[type="password"] { width: 100%; box-sizing: border-box; padding: 10px; font: inherit;
+             border: 1px solid #ccc; border-radius: 8px; }
+      button { padding: 10px 20px; border: 0; border-radius: 8px; background: #6728ff; color: #fff;
+             font: inherit; cursor: pointer; }
+      button.plain { background: #eee; color: #222; }
+    </style>
+  </head>
+  <body>
+    <h1>캐릭터의 시간 설정</h1>
+    <p>API 키가 없어도 준비된 예시 계획으로 체험할 수 있어요.</p>
+
+    <section>
+      <h2>AI로 보내는 내용</h2>
+      <p>계획을 세울 때 <b>작품 제목, 캐릭터와 작품 설명, 최근 대화, 현재 계획</b>을 Anthropic의 Claude API로 보냅니다.
+        API 키는 이 브라우저에만 저장되고 Anthropic에 요청할 때만 쓰입니다. 사용한 만큼 키 주인에게 요금이 청구됩니다.</p>
+      <label><input type="checkbox" id="agreed" /> 위 내용을 보내는 데 동의합니다</label>
+      <label><input type="checkbox" id="enabled" /> AI 계획 켜기</label>
+      <label>Claude API 키 <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off" /></label>
+      <button id="save">저장</button>
+      <button id="remove" class="plain">키 지우기</button>
+      <p id="status" role="status"></p>
+    </section>
+    <script src="options.js"></script>
+  </body>
+</html>

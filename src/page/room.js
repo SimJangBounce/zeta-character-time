@@ -1,9 +1,11 @@
 // [바깥 페이지] reader.js가 넘긴 데이터를 방별로 기억하고, 채팅창이 물으면 답한다.
-// 지금은 메모리에만 둔다. 새로고침하면 비워지고 제타가 다시 받을 때 채워진다.
+// 메모리에만 둔다. 새로고침하면 비워지고 제타가 다시 받을 때 채워진다.
 (() => {
+  const MAX_PROFILE = 6000;
+
   const rooms = {}; // { 방ID: { plot, messages } }
   const plots = {}; // { 플롯ID: 플롯 }
-  let currentRoomId = null;
+  let lastRoomId = null;
 
   function getRoom(id) {
     if (!rooms[id]) rooms[id] = { plot: null, messages: new Map() };
@@ -18,18 +20,24 @@
       plots[id] = data;
       return;
     }
-    currentRoomId = id;
+    lastRoomId = id;
     if (type === "room") getRoom(id).plot = data.plot || null;
     if (type === "messages") {
       for (const message of data) getRoom(id).messages.set(message.id, message);
     }
   });
 
+  // 주소에 방 ID가 있으면 그것을 믿고, 없으면 마지막으로 데이터를 받은 방으로 본다.
+  function getRoomId() {
+    return Object.keys(rooms).find((id) => location.href.includes(id)) || lastRoomId;
+  }
+
   // 메시지 하나를 "이름: 글" 형태의 문자열로 바꾼다.
   function toText(message) {
+    const isUser = message.sender?.type === "USER";
     return message.contents
       .filter((content) => content.text)
-      .map((content) => (content.speakerName ? `${content.speakerName}: ` : "") + content.text)
+      .map((content) => `${isUser ? "유저" : content.speakerName || "내레이터"}: ${content.text}`)
       .join("\n");
   }
 
@@ -37,24 +45,33 @@
     return new Date(message.messageTime).getTime() || 0;
   }
 
+  // 캐릭터 설명과 작품 소개를 한 덩어리의 글로 모은다. 플롯마다 있는 항목이 다르다.
+  function makeProfile(plot) {
+    const characters = [...(plot.characters || []), ...(plot.about?.characters || [])];
+    const lines = characters
+      .filter((character) => character.description)
+      .map((character) => `${character.name}: ${character.description}`);
+    if (typeof plot.about?.contents === "string") lines.push(plot.about.contents);
+    return [...new Set(lines)].join("\n").slice(0, MAX_PROFILE);
+  }
+
   function makeRoomInfo() {
-    const room = rooms[currentRoomId];
+    const room = rooms[getRoomId()];
     if (!room) return null;
 
     const plot = { ...room.plot, ...plots[room.plot?.id] };
-    const characters = plot.characters || [];
     const messages = [...room.messages.values()].sort((a, b) => toTime(a) - toTime(b));
-
     return {
       title: plot.name || "",
-      characters: characters.map((character) => character.name),
-      hasDescription: characters.some((character) => character.description) || Boolean(plot.about),
+      characters: (plot.characters || []).map((character) => character.name),
+      profile: makeProfile(plot),
       plotFields: Object.keys(plot), // 어떤 항목이 오는지 확인하는 용도
       messages: messages.map(toText).filter(Boolean),
     };
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === "getRoomId") sendResponse(getRoomId());
     if (message.type === "getRoomInfo") sendResponse(makeRoomInfo());
   });
 })();

@@ -5,6 +5,7 @@ const Zeta = (() => {
   const STREAMING = "[data-streaming-reply]"; // 답변을 쓰는 동안에만 있다
   const TURN = "[data-index][data-key]"; // 대화 목록의 한 칸
   const ROW = ".flex-row.items-start"; // 말풍선이나 지문 한 줄
+  const HIDDEN = "data-character-time-hidden"; // 우리가 숨긴 줄에 붙이는 표시
 
   const getInput = () => document.querySelector(INPUT);
   const isWriting = () => document.querySelector(STREAMING) !== null;
@@ -58,6 +59,30 @@ const Zeta = (() => {
     if (!(await waitUntil(() => !isWriting(), 180000))) throw new Error("답변이 끝나지 않았어요");
   }
 
+  // 지금 화면에 보이는 대화를 오래된 것부터 "이름: 글"로 읽는다. 숨긴 지문도 포함한다.
+  // 다시 뽑은 답변은 옆으로 나란히 있어서, 화면 가운데에 걸친 것만 고른다.
+  function readScreen() {
+    const turns = [...document.querySelectorAll(TURN)];
+    turns.sort((a, b) => a.dataset.index - b.dataset.index);
+    return turns.map(readTurn).filter(Boolean);
+  }
+
+  function readTurn(turn) {
+    const lines = [];
+    for (const chat of turn.querySelectorAll(".chat")) {
+      const row = chat.closest(ROW) || chat;
+      const hidden = row.hasAttribute(HIDDEN);
+      const { left, right } = row.getBoundingClientRect();
+      const middle = (left + right) / 2;
+      if (!hidden && (middle < 0 || middle > innerWidth)) continue;
+
+      const isUser = row.classList.contains("ml-auto") && !hidden;
+      const name = row.querySelector("span.caption1")?.textContent.trim();
+      lines.push(`${isUser ? "유저" : name || "내레이터"}: ${chat.textContent.trim()}`);
+    }
+    return lines.join("\n");
+  }
+
   // 비교할 때 방해되는 화자 표시, 별표, 공백을 없앤다.
   const normalize = (text) => text.replace(/^\s*@[^:]*:/, "").replace(/[*\s]/g, "");
 
@@ -69,11 +94,11 @@ const Zeta = (() => {
     for (const chat of document.querySelectorAll(`${TURN} .chat`)) {
       const row = chat.closest(ROW) || chat;
       const isOurs = targets.has(normalize(chat.textContent));
-      row.toggleAttribute("data-character-time-hidden", isOurs);
+      row.toggleAttribute(HIDDEN, isOurs);
       if (isOurs) count += 1;
     }
     return count;
   }
 
-  return { getInput, isWriting, send, waitForReply, hideLines };
+  return { getInput, isWriting, send, waitForReply, readScreen, hideLines };
 })();
