@@ -6,6 +6,7 @@
 //   ready    캐릭터가 혼자라서 다음 단계 버튼이 떠 있음
 //   playing  버튼을 눌러 제타가 답변을 쓰는 중. 아무것도 보이지 않는다.
 //   failed   AI가 실패함. "다시 시도"가 보인다.
+//   stopped  익스텐션이 새로고침돼 연결이 끊김. 제타를 새로고침하라는 안내만 보인다.
 (() => {
   // 제타 안에 있는 채팅창에서만 동작한다.
   if (!location.ancestorOrigins.contains("https://zeta-ai.io")) return;
@@ -112,6 +113,7 @@
   }
 
   function setMode(newMode, newNotice = "") {
+    if (mode === "stopped") return; // 제타를 새로고침해야만 벗어날 수 있다
     mode = newMode;
     notice = newNotice;
     find(".menu").hidden = true;
@@ -316,7 +318,15 @@
   }
 
   // 바깥 상태를 받아 온다. 다른 대화방으로 옮겼으면 그 방의 계획을 불러온다.
+  let statusTimer = null;
   async function updateStatus() {
+    // 익스텐션을 새로고침하면, 이미 열려 있던 탭의 코드는 연결이 끊겨 아무것도 부탁할 수 없다.
+    if (!chrome.runtime?.id) {
+      clearInterval(statusTimer);
+      find(".panel").hidden = true;
+      setMode("stopped", "익스텐션이 새로고침됐어요. 제타도 새로고침(F5)해 주세요");
+      return;
+    }
     const usedAi = status.usesAi;
     status = (await ask("getStatus").catch(() => null)) || status;
     watchReplies();
@@ -350,7 +360,7 @@
     place();
     await updateStatus();
     setInterval(place, 500);
-    setInterval(updateStatus, 300);
+    statusTimer = setInterval(updateStatus, 300);
 
     // 대화가 새로 그려질 때마다 지문을 다시 숨긴다.
     new MutationObserver(() => Zeta.hideLines(sentLines)).observe(document.body, {
