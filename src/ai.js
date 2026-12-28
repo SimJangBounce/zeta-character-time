@@ -27,7 +27,7 @@ const PLAN_SCHEMA = object({
   replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
   contact: { type: "string", enum: ["together", "reached", "none", "ended", "unreachable"] },
   goal: text,
-  steps: { type: "array", items: object({ change: text, label: text, line: text }) },
+  steps: { type: "array", items: object({ change: text, motive: text, label: text, line: text }) },
 });
 
 // 유저가 지금 대답할 수 있는 상태. 버튼을 띄울지는 AI가 아니라 코드가 이것으로 정한다.

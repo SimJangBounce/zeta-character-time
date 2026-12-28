@@ -175,7 +175,7 @@
 
   // ---------- 버튼을 눌러 한 단계 진행 ----------
   async function play() {
-    const { label, line } = plan.steps[0];
+    const { label, line, motive } = plan.steps[0];
     const startedRoom = roomId;
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
@@ -188,7 +188,7 @@
       await ask("save", { key: "sentLines", value: sentLines });
       await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`, isReplying);
       check.send = "성공";
-      addLog(`버튼 누름: ${label} → 보낸 지문: ${line}`);
+      addLog(`버튼 누름: ${label} → 보낸 지문: ${line}${motive ? ` (이유: ${motive})` : ""}`);
     } catch (error) {
       // 보내지 못한 단계는 그대로 둔다. 다시 누를 수 있다.
       if (check.send !== "성공") check.send = `실패 (${error.message})`;
