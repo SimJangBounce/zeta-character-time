@@ -39,28 +39,35 @@
     <style>
       :host { position: fixed; left: 0; right: 0; z-index: 9999; pointer-events: none;
               font: 14px/1.5 Pretendard, system-ui, sans-serif; }
-      .bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0 12px; }
-      button, .notice, .panel { pointer-events: auto; border-radius: 16px; background: #fff; color: #222;
+      .bar { display: flex; justify-content: center; gap: 6px; padding: 0 12px; margin-top: 6px; }
+      button, .notice, .panel, .menu { pointer-events: auto; border-radius: 16px; background: #fff; color: #222;
               border: 1px solid #ddd; padding: 6px 14px; font: inherit; }
       button { cursor: pointer; }
       button:hover { background: #f4f0ff; }
       button:disabled { opacity: .6; cursor: default; }
       .main { background: #6728ff; border-color: #6728ff; color: #fff; }
       .main:hover { background: #5a1fe6; }
+      .tag { margin-right: 6px; padding: 1px 6px; border-radius: 6px; background: #ffffff33; font-size: 11px; }
+      .notice, .menu { width: fit-content; margin: 6px auto 0; }
+      .menu { display: flex; gap: 4px; padding: 4px; }
+      .menu button { border: 0; }
       .panel { margin: 0 auto 8px; max-width: 420px; font-size: 13px; white-space: pre-wrap;
                overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
       [hidden] { display: none !important; }
     </style>
     <div class="panel" hidden><div id="report"></div>
       <label><input type="checkbox" id="narrator" checked> 내레이터 글로 보내기</label></div>
-    <div class="bar">
-      <span class="notice" hidden></span>
-      <button class="main" id="next"></button>
-      <button id="retry">다시 시도</button>
-      <button id="start">이야기 맡기기</button>
+    <div class="notice" hidden></div>
+    <div class="menu" hidden>
       <button id="another">다른 전개</button>
       <button id="skip">바로 만나러 가기</button>
       <button id="check">점검</button>
+    </div>
+    <div class="bar">
+      <button class="main" id="next"><span class="tag">예시</span><span id="label"></span></button>
+      <button id="retry">다시 시도</button>
+      <button id="start">이야기 맡기기</button>
+      <button id="more" aria-label="더 보기">⋯</button>
     </div>`;
   const find = (selector) => root.querySelector(selector);
 
@@ -70,12 +77,13 @@
       playing: "이야기가 이어지는 중…",
       ready: plan?.steps[0].label,
     };
-    find("#next").textContent = labels[mode] || "";
+    find("#label").textContent = labels[mode] || "";
+    find(".tag").hidden = mode !== "ready" || !plan.demo;
     find("#next").hidden = !labels[mode];
     find("#next").disabled = mode !== "ready";
     find("#start").hidden = mode !== "idle";
     find("#retry").hidden = mode !== "failed";
-    find("#another").hidden = mode !== "ready";
+    find("#another").hidden = mode !== "ready" || Boolean(plan.demo); // 예시는 하나뿐이다
     find("#skip").hidden = mode !== "ready" || Plan.isLastStep(plan);
     find(".notice").textContent = notice;
     find(".notice").hidden = !notice;
@@ -84,6 +92,7 @@
   function setMode(newMode, newNotice = "") {
     mode = newMode;
     notice = newNotice;
+    find(".menu").hidden = true;
     render();
   }
 
@@ -187,6 +196,7 @@
 
   // ---------- 점검 창 ----------
   async function toggleReport() {
+    find(".menu").hidden = true;
     const panel = find(".panel");
     panel.hidden = !panel.hidden;
     if (panel.hidden) return;
@@ -215,6 +225,7 @@
     ].join("\n");
   }
 
+  find("#more").addEventListener("click", () => (find(".menu").hidden = !find(".menu").hidden));
   find("#next").addEventListener("click", play);
   find("#start").addEventListener("click", () => think("start"));
   find("#another").addEventListener("click", () => think("another"));
