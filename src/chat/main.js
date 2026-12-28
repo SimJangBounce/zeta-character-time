@@ -192,6 +192,11 @@
     if (panel.hidden) return;
 
     const room = await getRoomInfo();
+    const signals = await ask("getSignals").catch(() => ({}));
+    const signalLines = Object.entries(signals).map(([api, values]) => {
+      const pairs = Object.entries(values).map(([name, value]) => `${name} = ${value}`);
+      return `  ${api}\n    ${pairs.join("\n    ")}`;
+    });
     find("#report").textContent = [
       "1. 읽기",
       `  작품: ${room?.title || "못 읽음"}`,
@@ -205,6 +210,8 @@
       `4. AI: ${(await ask("hasAi")) ? check.ai : "꺼짐 (예시 계획 사용)"}`,
       `  이야기 위치: ${story ? `${story.event} / ${story.position}` : "아직"}`,
       `  목표: ${plan?.goal || "없음"}`,
+      `5. 표현 범위: ${room?.unlimited ? "언리밋" : "세이프"}`,
+      ...signalLines,
     ].join("\n");
   }
 

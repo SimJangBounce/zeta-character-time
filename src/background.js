@@ -16,6 +16,8 @@ const handlers = {
   getRoomId: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
   getRoomInfo: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
 
+  getSignals: (message, tabId) => chrome.tabs.sendMessage(tabId, message, { frameId: 0 }),
+
   // 채팅창은 "chat:"으로 시작하는 칸만 읽고 쓸 수 있다. (API 키 칸은 볼 수 없다)
   load: async ({ key }) => (await chrome.storage.local.get(`chat:${key}`))[`chat:${key}`],
   save: ({ key, value }) => chrome.storage.local.set({ [`chat:${key}`]: value }),

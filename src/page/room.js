@@ -5,6 +5,7 @@
 
   const rooms = {}; // { 방ID: { plot, messages } }
   const plots = {}; // { 플롯ID: 플롯 }
+  const signals = {}; // 점검용: 언리밋 여부와 관련 있어 보이는 항목들
   let lastRoomId = null;
 
   function getRoom(id) {
@@ -16,6 +17,10 @@
     if (event.source !== window || event.data?.from !== "character-time") return;
     const { type, id, data } = event.data;
 
+    if (type === "signals") {
+      signals[id] = data;
+      return;
+    }
     if (type === "plot") {
       plots[id] = data;
       return;
@@ -55,6 +60,12 @@
     return [...new Set(lines)].join("\n").slice(0, MAX_PROFILE);
   }
 
+  // 언리밋은 플롯과 계정 설정이 모두 허용할 때만 참이어야 한다.
+  // 어떤 항목으로 알 수 있는지 아직 확인하지 못해서 항상 세이프로 본다.
+  function isUnlimited() {
+    return false;
+  }
+
   function makeRoomInfo() {
     const room = rooms[getRoomId()];
     if (!room) return null;
@@ -65,6 +76,7 @@
       title: plot.name || "",
       characters: (plot.characters || []).map((character) => character.name),
       profile: makeProfile(plot),
+      unlimited: isUnlimited(),
       plotFields: Object.keys(plot), // 어떤 항목이 오는지 확인하는 용도
       messages: messages.map(toText).filter(Boolean),
     };
@@ -72,6 +84,7 @@
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "getRoomId") sendResponse(getRoomId());
+    if (message.type === "getSignals") sendResponse(signals);
     if (message.type === "getRoomInfo") sendResponse(makeRoomInfo());
   });
 })();

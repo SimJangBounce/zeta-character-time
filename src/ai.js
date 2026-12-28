@@ -50,8 +50,15 @@ function explainError(status, message) {
   return `AI 요청이 거절됐어요 (${status})`;
 }
 
+async function readPrompt(name) {
+  const response = await fetch(chrome.runtime.getURL(`prompts/${name}.md`));
+  return response.text();
+}
+
 export async function askClaude(apiKey, input) {
-  const guide = await (await fetch(chrome.runtime.getURL("prompts/guide.md"))).text();
+  // 공통 지침은 항상 읽고, 표현 범위는 모드에 맞는 파일만 읽는다.
+  const mode = input.room?.unlimited === true ? "unlimited" : "safe";
+  const guide = `${await readPrompt("guide")}\n${await readPrompt(mode)}`;
 
   let response;
   try {

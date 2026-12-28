@@ -2,6 +2,8 @@
 // 새 요청을 보내지 않고, 로그인 토큰이나 쿠키도 읽지 않는다.
 (() => {
   const API = /^https:\/\/api\.zeta-ai\.io\/v\d+\/(rooms|plots)\/([^/?#]+)(\/[^?#]*)?/;
+  const ANY_API = /^https:\/\/api\.zeta-ai\.io(\/[^?#]*)/;
+  const MODE_KEY = /unlimit|safe|adult|mature|nsfw|verif|rating|exposure|label|mode$/i;
   const originalFetch = window.fetch;
 
   function post(type, id, data) {
@@ -34,6 +36,32 @@
     return messages;
   }
 
+  // 언리밋 여부를 알려 주는 항목을 찾기 위한 점검용. 이름이 MODE_KEY와 비슷한 항목만 모은다.
+  // 참/거짓, 숫자, 짧은 영문 값만 담고 글이나 목록은 건드리지 않는다.
+  function findModeSignals(value, path = "", found = {}) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return found;
+    for (const [key, child] of Object.entries(value)) {
+      const name = path ? `${path}.${key}` : key;
+      const isShort = ["boolean", "number"].includes(typeof child) || /^[\w-]{1,24}$/.test(child);
+      if (child !== null && typeof child === "object") findModeSignals(child, name, found);
+      else if (MODE_KEY.test(key) && (child === null || isShort)) found[name] = child;
+    }
+    return found;
+  }
+
+  function postSignals(label, data) {
+    const signals = findModeSignals(data);
+    if (Object.keys(signals).length) post("signals", label, signals);
+  }
+
+  async function inspect(response, method, path, body) {
+    // 주소 속 ID는 지운다. (/v1/rooms/abc-123 → /v1/rooms/:id)
+    const label = `${method} ${path.replace(/\/[^/]*\d[^/]{5,}/g, "/:id")}`;
+    if (typeof body === "string" && body.startsWith("{")) postSignals(`${label} (보낸 값)`, JSON.parse(body));
+    const type = response.headers.get("content-type") || "";
+    if (response.ok && type.includes("json")) postSignals(label, await response.json());
+  }
+
   async function read(response, kind, id, path) {
     if (!response.ok) return;
     const type = response.headers.get("content-type") || "";
@@ -56,6 +84,11 @@
       const [, kind, id, path] = match;
       // clone()은 사본을 만든다. 우리가 실패해도 제타는 원본을 그대로 쓴다.
       promise.then((response) => read(response.clone(), kind, id, path)).catch(() => {});
+    }
+    const api = url.match(ANY_API);
+    if (api) {
+      const method = args[1]?.method || "GET";
+      promise.then((response) => inspect(response.clone(), method, api[1], args[1]?.body)).catch(() => {});
     }
     return promise;
   };
