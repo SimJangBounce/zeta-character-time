@@ -21,6 +21,7 @@
   let lastRequest = "check"; // "다시 시도"할 때 쓸 요청
   let ticket = 0; // AI에게 물을 때마다 1씩 늘린다. 늦게 온 옛 답을 버리는 데 쓴다.
   let sentLines = []; // 숨겨야 할 지문들
+  let log = []; // 최근 판단 기록
   let useNarrator = true; // 지문을 내레이터 글로 보낼지
   const check = { send: "아직", reply: "아직", hide: "아직", ai: "아직" }; // 점검 결과
 
@@ -32,7 +33,30 @@
   }
   const isWriting = () => status.writing || Zeta.isWriting();
   const getRoomInfo = () => ask("getRoomInfo").catch(() => null);
-  const saveRoom = () => roomId && ask("save", { key: `room:${roomId}`, value: { plan, story } });
+
+  // 계획과 함께 "어떤 답변까지 보고 판단했는지(seen)", "버튼을 띄웠는지(waiting)"도 적는다.
+  // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
+  async function saveRoom(waiting) {
+    const id = roomId;
+    const value = { plan, story, waiting };
+    // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
+    value.seen = status.usesAi ? (await readLatest()).reply : "";
+    if (id && id === roomId) ask("save", { key: `room:${id}`, value });
+  }
+
+  // 가장 최근 답변(reply)과, 혼자가 된 단서를 찾을 글(clues: 유저의 마지막 말 포함)을 읽는다.
+  async function readLatest() {
+    const room = await getRoomInfo();
+    const screen = Zeta.readScreen().slice(-2);
+    const reply = room?.messages.at(-1) || screen.at(-1) || "";
+    return { reply, clues: [...screen, reply].join("\n") };
+  }
+
+  // 버튼이 왜 뜨거나 안 떴는지 설정 화면에서 볼 수 있게 최근 판단을 남긴다.
+  function addLog(text) {
+    log = [{ time: Date.now(), text }, ...log].slice(0, 5);
+    ask("save", { key: "log", value: log });
+  }
 
   // ---------- 화면 ----------
   const host = document.createElement("div");
@@ -117,11 +141,13 @@
       story = answer.story;
       // 유저 차례라고 판단해도 세워 둔 계획은 들고 있다가, 다시 혼자가 되면 고쳐 쓴다.
       if (answer.plan) plan = answer.plan;
-      saveRoom();
+      saveRoom(Boolean(answer.plan));
+      if (status.usesAi) addLog(answer.plan ? "AI: 캐릭터가 혼자예요 → 버튼 표시" : "AI: 유저 차례예요 → 버튼 없음");
       setMode(answer.plan ? "ready" : "idle");
     } catch (error) {
       if (myTicket !== ticket) return;
       check.ai = `실패 (${error.message})`;
+      addLog(`AI 실패: ${error.message}`);
       setMode("failed", error.message);
     }
   }
@@ -160,7 +186,7 @@
       return;
     }
     plan = Plan.completeStep(plan);
-    saveRoom();
+    saveRoom(Boolean(plan));
     if (plan) setMode("ready");
     else setMode("idle", "이제 당신 차례예요");
   }
@@ -200,10 +226,34 @@
     if (!status.usesAi) return; // 체험 모드에서는 직접 시작할 때만 움직인다
 
     // 계획에 끼어든 직후이거나, 혼자가 된 것 같은 단서가 있을 때만 AI를 부른다.
-    const room = await getRoomInfo();
-    const lastReply = `${Zeta.readScreen().at(-1)}\n${room?.messages.at(-1)}`;
+    const { clues } = await readLatest();
     const planTouched = wasInterrupted && !plan?.demo;
-    if (mode === "idle" && (planTouched || Plan.mayBeAlone(lastReply))) think("check");
+    if (mode !== "idle") return;
+    if (planTouched || Plan.mayBeAlone(clues)) think("check");
+    else addLog("새 답변에 혼자가 된 단서가 없어요 → AI를 부르지 않음");
+  }
+
+  // 대화방에 들어왔거나 AI를 막 켰을 때, 이미 캐릭터가 혼자인 장면인지 한 번 확인한다.
+  async function checkOnEnter() {
+    const myTicket = ticket;
+    const saved = await ask("load", { key: `room:${roomId}` });
+    let latest = { reply: "" };
+    for (let i = 0; i < 20 && !latest.reply; i += 1) {
+      latest = await readLatest();
+      if (!latest.reply) await Zeta.waitUntil(() => false, 500); // 대화를 불러오는 중이면 기다린다
+    }
+    if (myTicket !== ticket || mode !== "idle" || isWriting()) return;
+
+    if (!latest.reply) {
+      addLog("대화를 읽지 못했어요");
+    } else if (saved?.seen === latest.reply) {
+      // 이미 판단한 장면이다. AI를 다시 부르지 않는다.
+      if (saved.waiting && plan) setMode("ready");
+    } else if (Plan.mayBeAlone(latest.clues)) {
+      think("check");
+    } else {
+      addLog("마지막 장면에 혼자가 된 단서가 없어요 → AI를 부르지 않음");
+    }
   }
 
   // ---------- 점검 창 ----------
@@ -246,6 +296,7 @@
   find("#retry").addEventListener("click", () => think(lastRequest));
   find("#skip").addEventListener("click", () => {
     plan = Plan.skipToLast(plan);
+    saveRoom(true);
     setMode("ready");
   });
   find("#check").addEventListener("click", toggleReport);
@@ -263,9 +314,17 @@
 
   // 바깥 상태를 받아 온다. 다른 대화방으로 옮겼으면 그 방의 계획을 불러온다.
   async function updateStatus() {
+    const usedAi = status.usesAi;
     status = (await ask("getStatus").catch(() => null)) || status;
     watchReplies();
     render();
+    // 대화방을 열어 둔 채 AI를 켰다. 예시 계획은 치우고 지금 장면을 확인한다.
+    if (!usedAi && status.usesAi && roomId && roomId === status.roomId && mode !== "playing") {
+      ticket += 1;
+      if (plan?.demo) plan = null;
+      setMode("idle");
+      checkOnEnter();
+    }
 
     const newRoomId = status.roomId;
     if (!newRoomId || newRoomId === roomId) return;
@@ -275,11 +334,14 @@
     if (roomId !== newRoomId) return;
     plan = saved?.plan || null;
     story = saved?.story || null;
+    if (status.usesAi && plan?.demo) plan = null;
     setMode("idle");
+    if (status.usesAi) checkOnEnter();
   }
 
   async function start() {
     sentLines = (await ask("load", { key: "sentLines" })) || [];
+    log = (await ask("load", { key: "log" })) || [];
     document.body.append(host);
     render();
     place();
