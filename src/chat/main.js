@@ -16,6 +16,7 @@
   let mode = "idle";
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
   let story = null; // AI가 판단한 이야기 위치
+  let done = []; // 이 방에서 이미 보낸 단계들. 같은 버튼을 또 만들지 않는 데 쓴다.
   let roomId = null;
   let status = { roomId: null, writing: false, finished: 0, usesAi: false }; // 바깥에서 알려 주는 상태
   let notice = ""; // 유저에게 보여 줄 짧은 안내
@@ -39,7 +40,7 @@
   // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
   async function saveRoom(waiting) {
     const id = roomId;
-    const value = { plan, story, waiting };
+    const value = { plan, story, done, waiting };
     // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
     value.seen = status.usesAi ? (await readLatest()).reply : "";
     if (id && id === roomId) ask("save", { key: `room:${id}`, value });
@@ -55,7 +56,7 @@
 
   // 버튼이 왜 뜨거나 안 떴는지 설정 화면에서 볼 수 있게 최근 판단을 남긴다.
   function addLog(text) {
-    log = [{ time: Date.now(), text }, ...log].slice(0, 5);
+    log = [{ time: Date.now(), text }, ...log].slice(0, 20);
     ask("save", { key: "log", value: log });
   }
 
@@ -133,8 +134,14 @@
       if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
         const screen = Zeta.readScreen().join("\n\n");
-        answer = await ask("makePlan", { input: { request, room, screen, plan, story } });
+        if (room) room.messages = room.messages.map(markOurLine);
+        answer = await ask("makePlan", { input: { request, room, screen, plan, story, done } });
         check.ai = "성공";
+        if (answer.plan) {
+          // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
+          const steps = Plan.dropDone(answer.plan.steps, done);
+          answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
+        }
       } else {
         answer = { plan: Plan.makeDemo(room?.characters[0]), story: null };
       }
@@ -157,9 +164,15 @@
     }
   }
 
+  // 제타 데이터에는 우리가 보낸 지문이 유저의 말로 남는다. AI가 헷갈리지 않게 바로잡는다.
+  function markOurLine(message) {
+    const line = sentLines.find((sent) => message.includes(sent));
+    return line && message.startsWith("유저:") ? `내레이터: ${line}` : message;
+  }
+
   // ---------- 버튼을 눌러 한 단계 진행 ----------
   async function play() {
-    const { line } = plan.steps[0];
+    const { label, line } = plan.steps[0];
     const startedRoom = roomId;
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
@@ -167,10 +180,12 @@
 
     try {
       // 보내기 전에 적어 둬야 화면에 나타나는 순간 바로 숨길 수 있다.
+      // 저장하지 못하면 새로고침한 뒤 지문이 보이게 되므로 아예 보내지 않는다.
       sentLines = [...new Set([...sentLines, line])].slice(-MAX_SAVED_LINES);
-      ask("save", { key: "sentLines", value: sentLines });
+      await ask("save", { key: "sentLines", value: sentLines });
       await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`, isReplying);
       check.send = "성공";
+      addLog(`버튼 누름: ${label} → 보낸 지문: ${line}`);
     } catch (error) {
       // 보내지 못한 단계는 그대로 둔다. 다시 누를 수 있다.
       if (check.send !== "성공") check.send = `실패 (${error.message})`;
@@ -185,12 +200,14 @@
     check.hide = Zeta.hideLines([...sentLines]) > 0 ? "성공" : "숨길 지문을 화면에서 찾지 못함";
     if (roomId !== startedRoom) return;
 
-    // AI가 있으면 단계를 바로 지우지 않는다. 답변에서 정말 일어났는지 보고 AI가 뺀다.
-    if (!Plan.isLastStep(plan) && status.usesAi) {
+    // 보낸 단계는 항상 뺀다. 답변에 덜 담겼더라도 같은 버튼을 또 띄우면 같은 답변이 반복된다.
+    if (!plan.demo) done = [...done, { label, line }].slice(-10);
+    plan = Plan.completeStep(plan);
+    // AI가 있으면 답변을 읽고 남은 단계를 고친다.
+    if (plan && status.usesAi) {
       think("check");
       return;
     }
-    plan = Plan.completeStep(plan);
     saveRoom(Boolean(plan));
     if (plan) setMode("ready");
     else setMode("idle", "이제 당신 차례예요");
@@ -347,6 +364,7 @@
     if (roomId !== newRoomId) return;
     plan = saved?.plan || null;
     story = saved?.story || null;
+    done = saved?.done || [];
     if (status.usesAi && plan?.demo) plan = null;
     setMode("idle");
     if (status.usesAi) checkOnEnter();

@@ -31,7 +31,7 @@ const REQUESTS = {
   another: "유저가 지금 계획 말고 다른 전개를 원합니다. scene을 alone으로 하고 목표가 다른 계획을 새로 만드세요.",
 };
 
-function makePrompt({ request, room, screen, plan, story }) {
+function makePrompt({ request, room, screen, plan, story, done }) {
   return [
     `# 작품\n${room?.title || "(알 수 없음)"}`,
     `# 캐릭터와 세계관\n${room?.profile || "(알 수 없음)"}`,
@@ -39,6 +39,7 @@ function makePrompt({ request, room, screen, plan, story }) {
     `# 지금 화면의 대화 (가장 정확함, 맨 아래가 최신)\n${screen || "(없음)"}`,
     `# 직전에 판단한 이야기 위치\n${story ? JSON.stringify(story) : "(없음)"}`,
     `# 현재 계획 (남은 단계)\n${plan ? JSON.stringify(plan) : "(없음)"}`,
+    `# 이미 보낸 단계 (다시 쓰지 않는다)\n${done?.length ? JSON.stringify(done) : "(없음)"}`,
     `# 할 일\n${REQUESTS[request]}`,
   ].join("\n\n");
 }

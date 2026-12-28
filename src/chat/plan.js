@@ -37,5 +37,22 @@ const Plan = (() => {
   const completeStep = (plan) => (isLastStep(plan) ? null : { ...plan, steps: plan.steps.slice(1) });
   const skipToLast = (plan) => ({ ...plan, steps: plan.steps.slice(-1) });
 
-  return { makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  // 두 글이 얼마나 비슷한지 0~1로 센다. 두 글자씩 잘라서 겹치는 비율을 본다.
+  function similarity(a, b) {
+    const cut = (text) => {
+      const letters = text.replace(/[^가-힣a-zA-Z0-9]/g, "");
+      return new Set([...letters].slice(1).map((letter, i) => letters[i] + letter));
+    };
+    const [first, second] = [cut(a), cut(b)];
+    const shared = [...first].filter((pair) => second.has(pair)).length;
+    return (2 * shared) / (first.size + second.size || 1);
+  }
+
+  // 이미 보낸 단계(done)와 거의 같은 단계를 뺀다. AI가 같은 버튼을 또 만들어도 여기서 걸린다.
+  function dropDone(steps, done) {
+    const isSame = (a, b) => similarity(a.label, b.label) > 0.6 || similarity(a.line, b.line) > 0.6;
+    return steps.filter((step) => !done.some((old) => isSame(step, old)));
+  }
+
+  return { dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
 })();
