@@ -25,19 +25,35 @@ const PLAN_SCHEMA = object({
     nextCondition: text,
   }),
   replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
-  contact: { type: "string", enum: ["together", "reached", "none", "ended", "unreachable"] },
+  together: { type: "boolean" }, // 유저와 함께 있는지
+  newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했는지
+  blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
   goal: text,
   steps: { type: "array", items: object({ change: text, motive: text, label: text, line: text }) },
 });
 
-// 유저가 지금 대답할 수 있는 상태. 버튼을 띄울지는 AI가 아니라 코드가 이것으로 정한다.
-const USER_CAN_REPLY = ["together", "reached"];
+// 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.
+// 반응할 수 있으면 버튼을 띄우지 않는다. 이 기능에서 가장 중요한 규칙이다.
+function canUserReact({ together, newContact, blockedQuote }, userWords) {
+  if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다
+  return together || newContact;
+}
+
+// AI가 근거로 든 글을 정말 유저가 썼는지 확인한다. 소설이 대신 쓴 "읽씹" 등은 여기서 걸린다.
+// AI가 조금 다르게 옮길 수 있어서, 두 글자씩 잘라 70% 넘게 들어 있으면 맞는 것으로 본다.
+function isUserQuote(quote, userWords) {
+  const clean = (value) => value.replace(/[^가-힣a-zA-Z0-9]/g, "");
+  const letters = clean(quote).replace(/^유저/, "");
+  const source = clean(userWords);
+  const pairs = [...letters].slice(1).map((letter, i) => letters[i] + letter);
+  return pairs.length > 0 && pairs.filter((pair) => source.includes(pair)).length / pairs.length > 0.7;
+}
 
 const REQUESTS = {
   check: "상황을 판단하세요. 유저가 지금 대답할 수 없다면 계획을 만들거나 이어 가세요.",
   afterLast: "계획의 마지막 단계까지 보냈습니다. 유저가 대답할 수 있게 됐는지 판단하세요. 아직 아니라면 새 계획을 만드세요.",
-  start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. contact와 상관없이 계획을 만드세요.",
-  another: "유저가 지금 계획 말고 다른 전개를 원합니다. contact와 상관없이 목표가 다른 계획을 새로 만드세요.",
+  start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. 유저가 반응할 수 있는지와 상관없이 계획을 만드세요.",
+  another: "유저가 지금 계획 말고 다른 전개를 원합니다. 유저가 반응할 수 있는지와 상관없이 목표가 다른 계획을 새로 만드세요.",
 };
 
 function makePrompt({ request, room, screen, latest, plan, story, done }) {
@@ -105,6 +121,6 @@ export async function askClaude(apiKey, input) {
   const answer = JSON.parse(data.content.findLast((block) => block.type === "text").text);
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   const askedByUser = input.request === "start" || input.request === "another";
-  const alone = (askedByUser || !USER_CAN_REPLY.includes(answer.contact)) && steps.length > 0;
+  const alone = (askedByUser || !canUserReact(answer, input.userWords)) && steps.length > 0;
   return { review: answer.review, story: answer.story, reason: answer.replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
 }

@@ -133,15 +133,16 @@
       let answer;
       if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
+        if (room) room.messages = room.messages.map(markOurLine);
         const turns = Zeta.readScreen();
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
-        if (room) room.messages = room.messages.map(markOurLine);
-        answer = await ask("makePlan", { input: { request, room, screen, latest, plan, story, done } });
+        const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
+        answer = await ask("makePlan", { input: { request, room, screen, latest, userWords, plan, story, done } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
-          const steps = Plan.dropDone(answer.plan.steps, done);
+          const steps = Plan.dropIdle(Plan.dropDone(answer.plan.steps, done));
           answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
         }
       } else {
@@ -154,7 +155,7 @@
       if (answer.plan) plan = answer.plan;
       saveRoom(Boolean(answer.plan));
       if (status.usesAi) {
-        const result = answer.plan ? "AI: 캐릭터가 혼자예요 → 버튼 표시" : "AI: 유저 차례예요 → 버튼 없음";
+        const result = answer.plan ? "유저가 반응할 수 없는 장면 → 버튼 표시" : "유저가 반응할 수 있는 장면 → 버튼 없음";
         if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
         addLog(`${result} (${answer.reason})`);
       }

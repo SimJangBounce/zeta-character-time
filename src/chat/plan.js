@@ -54,5 +54,9 @@ const Plan = (() => {
     return steps.filter((step) => !done.some((old) => isSame(step, old)));
   }
 
-  return { dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  // 기다리기, 쳐다보기처럼 제자리에서 맴도는 단계를 뺀다. 유저와 이어지는 마지막 단계는 남긴다.
+  const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더/;
+  const dropIdle = (steps) => steps.filter((step, i) => i === steps.length - 1 || !IDLE_LABEL.test(step.label));
+
+  return { dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
 })();
