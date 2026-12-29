@@ -29,7 +29,7 @@ const PLAN_SCHEMA = object({
   newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했는지
   blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
   goal: text,
-  steps: { type: "array", items: object({ change: text, motive: text, label: text, line: text }) },
+  steps: { type: "array", items: object({ actor: text, change: text, motive: text, label: text, line: text }) },
 });
 
 // 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.

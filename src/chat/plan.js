@@ -1,7 +1,7 @@
 // [채팅창] 계획과 진행 단계. 화면을 전혀 모르는 순수한 계산만 둔다.
 //
 // 계획의 모양: { goal: "목표", steps: [남은 단계들] } (예시 계획에는 demo: true가 붙는다)
-// 단계의 모양: { label: "버튼에 보일 글", line: "제타에 보낼 지문" }
+// 단계의 모양: { actor: "행동하는 캐릭터의 이름", label: "버튼에 보일 글", line: "제타에 보낼 지문" }
 const Plan = (() => {
   // AI 없이 체험할 때 쓰는 예시. {이름}은 캐릭터 이름으로 바뀐다.
   // 대화를 읽지 않으므로, 함께 있는 장면이나 어떤 장르에서 시작해도 무난한 내용으로 둔다.
@@ -28,9 +28,14 @@ const Plan = (() => {
     return {
       demo: true,
       goal: "다시 찾아가기",
-      steps: DEMO_STEPS.map(({ label, line }) => ({ label, line: line.replace("{이름}", subject) })),
+      steps: DEMO_STEPS.map(({ label, line }) => ({ actor: characterName || "", label, line: line.replace("{이름}", subject) })),
     };
   }
+
+  // 유저가 할 일로 오해하지 않게 버튼 맨 앞에 캐릭터 이름을 붙인다. 이름을 모르면 행동만 보여 준다.
+  const makeTitle = ({ actor, label }) => (actor ? `${actor}: ${label}` : label);
+  // AI가 이름을 비워 둔 단계에는 작품의 첫 번째 캐릭터 이름을 넣는다.
+  const fillActor = (steps, name) => steps.map((step) => ({ ...step, actor: step.actor?.trim() || name || "" }));
 
   const mayBeAlone = (text) => ALONE_CLUES.test(text);
   const isLastStep = (plan) => plan.steps.length === 1;
@@ -58,5 +63,5 @@ const Plan = (() => {
   const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더/;
   const dropIdle = (steps) => steps.filter((step, i) => i === steps.length - 1 || !IDLE_LABEL.test(step.label));
 
-  return { dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  return { makeTitle, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
 })();

@@ -102,7 +102,7 @@
   function render() {
     const canStart = mode === "idle" && !status.usesAi;
     find(".bar").hidden = isWriting() || !(canStart || mode === "ready" || mode === "failed");
-    find("#label").textContent = mode === "ready" ? plan.steps[0].label : "";
+    find("#label").textContent = mode === "ready" ? Plan.makeTitle(plan.steps[0]) : "";
     find(".tag").hidden = mode !== "ready" || !plan.demo;
     find("#next").hidden = mode !== "ready";
     find("#start").hidden = !canStart;
@@ -143,7 +143,7 @@
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
           const steps = Plan.dropIdle(Plan.dropDone(answer.plan.steps, done));
-          answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
+          answer.plan = steps.length > 0 ? { ...answer.plan, steps: Plan.fillActor(steps, room?.characters[0]) } : plan;
         }
       } else {
         answer = { plan: Plan.makeDemo(room?.characters[0]), story: null };
@@ -177,6 +177,7 @@
   // ---------- 버튼을 눌러 한 단계 진행 ----------
   async function play() {
     const { label, line, motive } = plan.steps[0];
+    const title = Plan.makeTitle(plan.steps[0]);
     const startedRoom = roomId;
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
@@ -189,7 +190,7 @@
       await ask("save", { key: "sentLines", value: sentLines });
       await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`, isReplying);
       check.send = "성공";
-      addLog(`버튼 누름: ${label} → 보낸 지문: ${line}${motive ? ` (이유: ${motive})` : ""}`);
+      addLog(`버튼 누름: ${title} → 보낸 지문: ${line}${motive ? ` (이유: ${motive})` : ""}`);
     } catch (error) {
       // 보내지 못한 단계는 그대로 둔다. 다시 누를 수 있다.
       if (check.send !== "성공") check.send = `실패 (${error.message})`;
