@@ -12,6 +12,8 @@
   if (!location.ancestorOrigins.contains("https://zeta-ai.io")) return;
 
   const MAX_SAVED_LINES = 300;
+  // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
+  const RULES = 2;
 
   let mode = "idle";
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
@@ -40,7 +42,7 @@
   // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
   async function saveRoom(waiting) {
     const id = roomId;
-    const value = { plan, story, done, waiting };
+    const value = { plan, story, done, waiting, rules: RULES };
     // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
     value.seen = status.usesAi ? (await readLatest()).reply : "";
     if (id && id === roomId) ask("save", { key: `room:${id}`, value });
@@ -143,7 +145,7 @@
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
           const steps = Plan.dropIdle(Plan.dropDone(answer.plan.steps, done));
-          answer.plan = steps.length > 0 ? { ...answer.plan, steps: Plan.fillActor(steps, room?.characters[0]) } : plan;
+          answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
         }
       } else {
         answer = { plan: Plan.makeDemo(room?.characters[0]), story: null };
@@ -152,12 +154,12 @@
 
       story = answer.story;
       // 유저 차례라고 판단해도 세워 둔 계획은 들고 있다가, 다시 혼자가 되면 고쳐 쓴다.
-      if (answer.plan) plan = answer.plan;
+      if (answer.plan) plan = Plan.fillActor(answer.plan, room?.characters[0]);
       saveRoom(Boolean(answer.plan));
       if (status.usesAi) {
         const result = answer.plan ? "유저가 반응할 수 없는 장면 → 버튼 표시" : "유저가 반응할 수 있는 장면 → 버튼 없음";
         if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
-        addLog(`${result} (${answer.reason})`);
+        addLog(`${result} / 마지막 장면: ${answer.viewpoint} 시점 (${answer.reason})`);
       }
       setMode(answer.plan ? "ready" : "idle", !answer.plan && request === "afterLast" ? "이제 당신 차례예요" : "");
     } catch (error) {
@@ -274,9 +276,13 @@
 
     if (!latest.reply) {
       addLog("대화를 읽지 못했어요");
-    } else if (saved?.seen === latest.reply) {
+    } else if (saved?.seen === latest.reply && saved.rules === RULES) {
       // 이미 판단한 장면이다. AI를 다시 부르지 않는다.
-      if (saved.waiting && plan) setMode("ready");
+      if (!saved.waiting || !plan) return;
+      const room = await getRoomInfo();
+      if (myTicket !== ticket) return;
+      plan = Plan.fillActor(plan, room?.characters[0]); // 이름 없이 저장된 버튼에도 이름을 붙인다
+      setMode("ready");
     } else if (Plan.mayBeAlone(latest.clues)) {
       think("check");
     } else {

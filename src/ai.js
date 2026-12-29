@@ -25,6 +25,7 @@ const PLAN_SCHEMA = object({
     nextCondition: text,
   }),
   replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
+  viewpoint: { type: "string", enum: ["유저", "캐릭터", "기타"] }, // 방금 답변의 마지막 장면이 누구의 시점인지
   together: { type: "boolean" }, // 유저와 함께 있는지
   newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했는지
   blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
@@ -34,9 +35,9 @@ const PLAN_SCHEMA = object({
 
 // 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.
 // 반응할 수 있으면 버튼을 띄우지 않는다. 이 기능에서 가장 중요한 규칙이다.
-function canUserReact({ together, newContact, blockedQuote }, userWords) {
-  if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다
-  return together || newContact;
+function canUserReact({ viewpoint, together, newContact, blockedQuote }, userWords) {
+  if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다. 유저 시점이어도 마찬가지다
+  return viewpoint === "유저" || together || newContact;
 }
 
 // AI가 근거로 든 글을 정말 유저가 썼는지 확인한다. 소설이 대신 쓴 "읽씹" 등은 여기서 걸린다.
@@ -122,5 +123,6 @@ export async function askClaude(apiKey, input) {
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   const askedByUser = input.request === "start" || input.request === "another";
   const alone = (askedByUser || !canUserReact(answer, input.userWords)) && steps.length > 0;
-  return { review: answer.review, story: answer.story, reason: answer.replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
+  const { review, story, viewpoint, replyCheck } = answer;
+  return { review, story, viewpoint, reason: replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
 }

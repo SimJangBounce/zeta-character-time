@@ -34,8 +34,11 @@ const Plan = (() => {
 
   // 유저가 할 일로 오해하지 않게 버튼 맨 앞에 캐릭터 이름을 붙인다. 이름을 모르면 행동만 보여 준다.
   const makeTitle = ({ actor, label }) => (actor ? `${actor}: ${label}` : label);
-  // AI가 이름을 비워 둔 단계에는 작품의 첫 번째 캐릭터 이름을 넣는다.
-  const fillActor = (steps, name) => steps.map((step) => ({ ...step, actor: step.actor?.trim() || name || "" }));
+  // 이름이 비어 있는 단계에는 작품의 첫 번째 캐릭터 이름을 넣는다.
+  const fillActor = (plan, name) => ({
+    ...plan,
+    steps: plan.steps.map((step) => ({ ...step, actor: step.actor?.trim() || name || "" })),
+  });
 
   const mayBeAlone = (text) => ALONE_CLUES.test(text);
   const isLastStep = (plan) => plan.steps.length === 1;
