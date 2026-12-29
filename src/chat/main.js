@@ -13,7 +13,7 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 9;
+  const RULES = 10;
   // 지문 뒤에 붙여 보내는 부탁. 유저의 말과 행동을 지어내는 것을 줄이고, 답변이 너무 짧지 않게 한다.
   // 지문과 함께 숨긴다. 문구를 바꾸면 아래 dropNote가 여전히 찾아내는지 확인한다.
   const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다. 지문에 없는 장소로 옮기지 않는다. 지문에서 장소가 바뀌면 이동하는 모습부터 쓴다. 각 행동을 충분히 자세히 쓴다.)";
@@ -153,12 +153,12 @@
       let answer;
       if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
+        const continuing = wasSentByUs(Zeta.readScreen()) ?? wasSentByUs(room?.messages || []) ?? false;
         if (room) room.messages = room.messages.map(markOurLine).map(dropNote);
         const turns = readScreen();
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
         const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
-        const continuing = maxSteps !== null || request === "afterLast"; // 버튼을 눌러 이어 가는 중
         answer = await ask("makePlan", { input: { request, continuing, room, screen, latest, userWords, plan, mind, story, done, maxSteps } });
         check.ai = "성공";
         if (answer.plan) {
@@ -195,6 +195,18 @@
       addLog(`AI 실패: ${error.message}`);
       setMode("failed", error.message);
     }
+  }
+
+  // 마지막으로 보낸 글이 우리 버튼인지 본다. 그렇다면 헤어진 뒤 버튼으로 이어 온 장면이라서,
+  // 헤어졌다는 증거를 다시 찾지 않는다. 새로고침해도 알 수 있게 대화에서 직접 확인한다.
+  function wasSentByUs(messages) {
+    const squeeze = (text) => text.replace(/\s/g, "");
+    const lines = sentLines.map(squeeze);
+    for (const message of [...messages].reverse()) {
+      if (lines.some((line) => squeeze(message).includes(line))) return true;
+      if (message.startsWith("유저:")) return false;
+    }
+    return null; // 보낸 글이 보이지 않아 알 수 없다
   }
 
   // 제타 데이터에는 우리가 보낸 지문이 유저의 말로 남는다. AI가 헷갈리지 않게 바로잡는다.
