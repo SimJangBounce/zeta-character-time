@@ -35,6 +35,7 @@ const PLAN_SCHEMA = object({
   }),
   replyCheck: text, // 유저와 캐릭터가 지금 각각 어디서 무엇을 하는지. 결론은 쓰지 않는다
   viewpoint: { type: "string", enum: ["유저", "캐릭터", "기타"] }, // 방금 답변의 마지막 장면이 누구의 시점인지
+  partedQuote: text, // 유저와 캐릭터가 떨어져 있다는 증거. 대화에 나온 문장을 그대로 옮긴 것
   together: { type: "boolean" }, // 유저와 함께 있는지
   newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했거나 초인종을 눌렀는지
   blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
@@ -42,10 +43,31 @@ const PLAN_SCHEMA = object({
   steps: { type: "array", items: object({ actor: text, change: text, needed: { type: "boolean" }, motive: text, label: text, line: text }) },
 });
 
+// AI가 증거로 든 문장이 정말 대화에 있는지 확인한다.
+// 조금 다르게 옮길 수 있어서, 한 문장과 두 글자씩 70% 넘게 겹치면 맞는 것으로 본다.
+function isInDialogue(quote, { room, screen }) {
+  const clean = (value) => value.replace(/[^가-힣a-zA-Z0-9]/g, "");
+  const cut = (value) => {
+    const letters = [...clean(value)];
+    return letters.slice(1).map((letter, i) => letters[i] + letter);
+  };
+  const pairs = cut(quote);
+  if (pairs.length < 3) return false;
+  const dialogue = [...(room?.messages.slice(-20) || []), screen || ""].join("\n");
+  if (clean(dialogue).includes(clean(quote))) return true;
+  return dialogue.split(/[.!?…\n]/).some((sentence) => {
+    const found = new Set(cut(sentence));
+    return pairs.filter((pair) => found.has(pair)).length / pairs.length > 0.7;
+  });
+}
+
 // 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.
 // 반응할 수 있으면 버튼을 띄우지 않는다. 이 기능에서 가장 중요한 규칙이다.
-function canUserReact({ viewpoint, together, newContact, blockedQuote }, { userWords, latest }) {
+function canUserReact({ viewpoint, partedQuote, together, newContact, blockedQuote }, input) {
+  const { userWords, latest, continuing } = input;
   if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다. 유저 시점이어도 마찬가지다
+  // 버튼을 처음 띄울 때는 헤어졌다는 증거가 있어야 한다. 없으면 함께 있는 것으로 본다.
+  if (!continuing && !isInDialogue(partedQuote, input)) return true;
   return viewpoint === "유저" || together || newContact || KNOCK.test(latest || "");
 }
 
@@ -138,9 +160,10 @@ export async function askClaude(apiKey, input) {
   const askedByUser = input.request === "start" || input.request === "another";
   const showButton = askedByUser || !canUserReact(answer, input);
   if (showButton && steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
-  const { review, mind, story, replyCheck, viewpoint, together, newContact, blockedQuote } = answer;
+  const { review, mind, story, replyCheck, viewpoint, partedQuote, together, newContact, blockedQuote } = answer;
   const facts = [
     `마지막 장면: ${viewpoint} 시점`,
+    `헤어졌다는 증거: ${partedQuote ? `"${partedQuote}"${isInDialogue(partedQuote, input) ? "" : " (대화에서 찾지 못함)"}` : "없음"}`,
     `함께 있음: ${together ? "예" : "아니요"}`,
     `유저의 마지막 글 뒤 연락: ${newContact ? "예" : "아니요"}`,
     `초인종이나 노크: ${KNOCK.test(input.latest || "") ? "있음" : "없음"}`,
