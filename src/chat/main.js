@@ -13,7 +13,7 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 10;
+  const RULES = 11;
   // 지문 뒤에 붙여 보내는 부탁. 유저의 말과 행동을 지어내는 것을 줄이고, 답변이 너무 짧지 않게 한다.
   // 지문과 함께 숨긴다. 문구를 바꾸면 아래 dropNote가 여전히 찾아내는지 확인한다.
   const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다. 지문에 없는 장소로 옮기지 않는다. 지문에서 장소가 바뀌면 이동하는 모습부터 쓴다. 각 행동을 충분히 자세히 쓴다.)";
@@ -22,6 +22,8 @@
   let mode = "idle";
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
   let accepted = false; // 관계가 끝난 것 같은데도 유저가 "남은 이야기 보기"를 골랐는지
+  let userRole = ""; // 유저가 연기하는 인물
+  let lastUserWords = ""; // 유저가 마지막으로 직접 쓴 글. 버튼을 여러 번 눌러 대화에서 밀려나도 기억한다
   let mind = null; // AI가 판단한 캐릭터의 마음
   let story = null; // AI가 판단한 이야기 위치
   let done = []; // 이 방에서 이미 보낸 단계들. 같은 버튼을 또 만들지 않는 데 쓴다.
@@ -52,7 +54,7 @@
   // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
   async function saveRoom(waiting) {
     const id = roomId;
-    const value = { plan, accepted, mind, story, done, waiting, rules: RULES };
+    const value = { plan, userRole, lastUserWords, accepted, mind, story, done, waiting, rules: RULES };
     // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
     value.seen = status.usesAi ? await readLatest() : "";
     if (id && id === roomId) ask("save", { key: `room:${id}`, value });
@@ -158,8 +160,10 @@
         const turns = readScreen();
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
-        const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
-        answer = await ask("makePlan", { input: { request, continuing, room, screen, latest, userWords, plan, mind, story, done, maxSteps } });
+        const written = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:"));
+        lastUserWords = written.at(-1) || lastUserWords;
+        const userWords = written.join("\n") || lastUserWords;
+        answer = await ask("makePlan", { input: { request, continuing, room, screen, latest, userWords, userRole, plan, mind, story, done, maxSteps } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
@@ -173,6 +177,7 @@
       }
       if (myTicket !== ticket) return; // 그사이 상황이 바뀌었으면 버린다
 
+      userRole = answer.userRole || userRole;
       mind = answer.mind || null;
       story = answer.story;
       // 유저 차례라고 판단해도 세워 둔 계획은 들고 있다가, 다시 혼자가 되면 고쳐 쓴다.
@@ -184,8 +189,8 @@
         if (answer.plan) result = "캐릭터가 혼자인 장면 → 버튼 표시";
         else if (answer.showButton) result = "이미 보낸 행동과 겹치는 것뿐 → 버튼 없음";
         if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
-        if (mind) addLog(`캐릭터의 마음: 겉 - ${mind.outer} / 속 - ${mind.inner} / 원하는 것 - ${mind.want} / 관계를 이어 갈 마음 - ${mind.will} (${mind.evidence})`);
-        addLog(`${result} / ${answer.facts} (${answer.reason})`);
+        if (answer.plan && mind) addLog(`캐릭터의 마음: 겉 - ${mind.outer} / 속 - ${mind.inner} / 원하는 것 - ${mind.want} / 관계를 이어 갈 마음 - ${mind.will} (${mind.evidence})`);
+        addLog(`${result} / ${answer.facts}${answer.reason ? ` (${answer.reason})` : ""}`);
       }
       if (answer.plan) showButton();
       else setMode("idle", request === "afterLast" ? "이제 당신 차례예요" : "");
@@ -413,6 +418,8 @@
     if (roomId !== newRoomId) return;
     plan = saved?.plan || null;
     accepted = saved?.accepted || false;
+    userRole = saved?.userRole || "";
+    lastUserWords = saved?.lastUserWords || "";
     mind = saved?.mind || null;
     story = saved?.story || null;
     done = saved?.done || [];
