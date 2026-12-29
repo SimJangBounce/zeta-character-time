@@ -37,7 +37,8 @@ const PLAN_SCHEMA = object({
   viewpoint: { type: "string", enum: ["유저", "캐릭터", "기타"] }, // 방금 답변의 마지막 장면이 누구의 시점인지
   partedQuote: text, // 유저와 캐릭터가 떨어져 있다는 증거. 대화에 나온 문장을 그대로 옮긴 것
   together: { type: "boolean" }, // 유저와 함께 있는지
-  newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했거나 초인종을 눌렀는지
+  reachedQuote: text, // 유저의 마지막 글 이후, 유저가 알아차리고 반응을 고를 수 있게 만든 캐릭터의 행동. 그대로 옮긴 것
+  newContact: { type: "boolean" }, // 그런 행동이 있었는지
   blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
   goal: text,
   steps: { type: "array", items: object({ actor: text, change: text, needed: { type: "boolean" }, motive: text, label: text, line: text }) },
@@ -63,17 +64,13 @@ function isInDialogue(quote, { room, screen }) {
 
 // 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.
 // 반응할 수 있으면 버튼을 띄우지 않는다. 이 기능에서 가장 중요한 규칙이다.
-function canUserReact({ viewpoint, partedQuote, together, newContact, blockedQuote }, input) {
-  const { userWords, latest, continuing } = input;
+function canUserReact({ viewpoint, partedQuote, together, reachedQuote, newContact, blockedQuote }, input) {
+  const { userWords, continuing } = input;
   if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다. 유저 시점이어도 마찬가지다
   // 버튼을 처음 띄울 때는 헤어졌다는 증거가 있어야 한다. 없으면 함께 있는 것으로 본다.
   if (!continuing && !isInDialogue(partedQuote, input)) return true;
-  return viewpoint === "유저" || together || newContact || KNOCK.test(latest || "");
+  return viewpoint === "유저" || together || newContact || isInDialogue(reachedQuote, input);
 }
-
-// 문 앞에 온 캐릭터에게 답할지는 유저가 정한다. AI가 놓쳐도 이 말이 답변에 나오면 버튼을 띄우지 않는다.
-// 단어만 보므로 다른 사람이 캐릭터의 집 초인종을 눌러도 걸린다. 유저의 선택을 빼앗는 것보다는 낫다.
-const KNOCK = /초인종|노크|인터폰|벨을 (누|눌)|문을 (똑똑|두드|두들)/;
 
 // AI가 근거로 든 글을 정말 유저가 썼는지 확인한다. 소설이 대신 쓴 "읽씹" 등은 여기서 걸린다.
 // AI가 조금 다르게 옮길 수 있어서, 두 글자씩 잘라 70% 넘게 들어 있으면 맞는 것으로 본다.
@@ -160,13 +157,14 @@ export async function askClaude(apiKey, input) {
   const askedByUser = input.request === "start" || input.request === "another";
   const showButton = askedByUser || !canUserReact(answer, input);
   if (showButton && steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
-  const { review, mind, story, replyCheck, viewpoint, partedQuote, together, newContact, blockedQuote } = answer;
+  const { review, mind, story, replyCheck, viewpoint, partedQuote, together, reachedQuote, newContact, blockedQuote } = answer;
+  // 증거로 든 문장과, 그 문장이 정말 대화에 있는지를 함께 보여 준다.
+  const showQuote = (quote) => (quote ? `"${quote}"${isInDialogue(quote, input) ? "" : " (대화에서 찾지 못함)"}` : "없음");
   const facts = [
     `마지막 장면: ${viewpoint} 시점`,
-    `헤어졌다는 증거: ${partedQuote ? `"${partedQuote}"${isInDialogue(partedQuote, input) ? "" : " (대화에서 찾지 못함)"}` : "없음"}`,
+    `헤어졌다는 증거: ${showQuote(partedQuote)}`,
     `함께 있음: ${together ? "예" : "아니요"}`,
-    `유저의 마지막 글 뒤 연락: ${newContact ? "예" : "아니요"}`,
-    `초인종이나 노크: ${KNOCK.test(input.latest || "") ? "있음" : "없음"}`,
+    `유저에게 닿은 행동: ${newContact && !reachedQuote ? "있음 (문장은 못 찾음)" : showQuote(reachedQuote)}`,
     `반응할 수 없다고 유저가 쓴 글: ${blockedQuote || "없음"}`,
   ].join(" / ");
   // apart: 관계를 이어 갈 마음이 없어서, 유저와 상관없는 캐릭터만의 이야기가 이어진다.

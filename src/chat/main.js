@@ -13,7 +13,7 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 8;
+  const RULES = 9;
   // 지문 뒤에 붙여 보내는 부탁. 유저의 말과 행동을 지어내는 것을 줄이고, 답변이 너무 짧지 않게 한다.
   // 지문과 함께 숨긴다. 문구를 바꾸면 아래 dropNote가 여전히 찾아내는지 확인한다.
   const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다. 지문에 없는 장소로 옮기지 않는다. 지문에서 장소가 바뀌면 이동하는 모습부터 쓴다. 각 행동을 충분히 자세히 쓴다.)";
@@ -54,16 +54,14 @@
     const id = roomId;
     const value = { plan, accepted, mind, story, done, waiting, rules: RULES };
     // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
-    value.seen = status.usesAi ? (await readLatest()).reply : "";
+    value.seen = status.usesAi ? await readLatest() : "";
     if (id && id === roomId) ask("save", { key: `room:${id}`, value });
   }
 
-  // 가장 최근 답변(reply)과, 혼자가 된 단서를 찾을 글(clues: 유저의 마지막 말 포함)을 읽는다.
+  // 가장 최근 답변을 읽는다.
   async function readLatest() {
     const room = await getRoomInfo();
-    const screen = readScreen().slice(-2);
-    const reply = dropNote(room?.messages.at(-1) || "") || screen.at(-1) || "";
-    return { reply, clues: [...screen, reply].join("\n") };
+    return dropNote(room?.messages.at(-1) || "") || readScreen().at(-1) || "";
   }
 
   // 버튼이 왜 뜨거나 안 떴는지 설정 화면에서 볼 수 있게 최근 판단을 남긴다.
@@ -167,7 +165,7 @@
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
           // 마음이 바뀌었으면 다른 이야기가 되므로 단계 수를 묶지 않는다.
           const limit = answer.mind.will === mind?.will ? maxSteps : null;
-          const steps = Plan.limitSteps(Plan.dropIdle(Plan.dropDone(answer.plan.steps, done)), limit);
+          const steps = Plan.limitSteps(Plan.dropUnneeded(Plan.dropDone(answer.plan.steps, done)), limit);
           answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
         }
       } else {
@@ -278,52 +276,42 @@
   }
 
   // 유저가 끼어들었다. 버튼을 치우고, 생각 중이던 계획도 무시한다.
-  let interrupted = false;
   function onUserMessage() {
-    interrupted = interrupted || ["ready", "thinking", "failed"].includes(mode);
     ticket += 1;
     accepted = false;
     setMode("idle");
   }
 
+  // 새 답변이 끝날 때마다 AI가 뜻을 읽고 판단한다. 단어로 거르면 장르와 표현에 따라 놓치기 때문이다.
   async function onReply() {
-    const wasInterrupted = interrupted;
-    interrupted = false;
     if (!status.usesAi) return; // 체험 모드에서는 직접 시작할 때만 움직인다
-
-    // 계획에 끼어든 직후이거나, 혼자가 된 것 같은 단서가 있을 때만 AI를 부른다.
-    const { clues } = await readLatest();
-    const planTouched = wasInterrupted && !plan?.demo;
-    if (mode !== "idle") return;
-    if (planTouched || Plan.mayBeAlone(clues)) think("check");
-    else addLog("새 답변에 혼자가 된 단서가 없어요 → AI를 부르지 않음");
+    const myTicket = ticket;
+    await waitUntilQuiet(10000); // 답변을 쓰다 잠깐 멈춘 것일 수 있다
+    if (myTicket === ticket && mode === "idle" && !isWriting()) think("check");
   }
 
   // 대화방에 들어왔거나 AI를 막 켰을 때, 이미 캐릭터가 혼자인 장면인지 한 번 확인한다.
   async function checkOnEnter() {
     const myTicket = ticket;
     const saved = await ask("load", { key: `room:${roomId}` });
-    let latest = { reply: "" };
-    for (let i = 0; i < 20 && !latest.reply; i += 1) {
+    let latest = "";
+    for (let i = 0; i < 20 && !latest; i += 1) {
       latest = await readLatest();
-      if (!latest.reply) await Zeta.waitUntil(() => false, 500); // 대화를 불러오는 중이면 기다린다
+      if (!latest) await Zeta.waitUntil(() => false, 500); // 대화를 불러오는 중이면 기다린다
     }
     if (myTicket !== ticket || mode !== "idle" || isWriting()) return;
 
-    if (!latest.reply) {
+    if (!latest) {
       addLog("대화를 읽지 못했어요");
-    } else if (saved?.seen === latest.reply && saved.rules === RULES) {
+    } else if (saved?.seen === latest && saved.rules === RULES) {
       // 이미 판단한 장면이다. AI를 다시 부르지 않는다.
       if (!saved.waiting || !plan) return;
       const room = await getRoomInfo();
       if (myTicket !== ticket) return;
       plan = Plan.fillActor(plan, room?.characters[0]); // 이름 없이 저장된 버튼에도 이름을 붙인다
       showButton();
-    } else if ((saved?.waiting && !saved.plan?.demo) || Plan.mayBeAlone(latest.clues)) {
-      // 버튼이 떠 있던 방은 이미 캐릭터가 혼자였으므로, 단어 단서가 없어도 AI가 새로 판단한다. (예시 체험은 제외)
-      think("check");
     } else {
-      addLog("마지막 장면에 혼자가 된 단서가 없어요 → AI를 부르지 않음");
+      think("check");
     }
   }
 

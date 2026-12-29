@@ -11,11 +11,6 @@ const Plan = (() => {
     { label: "망설이다 다시 찾아가기", line: "한참을 망설이던 {이름} 발걸음을 돌려 다시 찾아간다." },
   ];
 
-  // 캐릭터가 혼자가 됐을지도 모르는 단서. 하나라도 있으면 AI에게 판단을 맡긴다.
-  // 넓게 잡아도 괜찮다. 최종 판단은 AI가 하고, 여기서는 확실히 아닌 것만 거른다.
-  const ALONE_CLUES =
-    /헤어|떠나|떠났|떠난|나간|나갔|나가|간다|갈게|들어가|잘 가|조심히|잘게|푹 자|자러|현관|닫히|닫혔|돌아가|돌아갔|돌아서|돌아섰|멀어|집으로|귀가|잠들|잠든|잠이|혼자|홀로|배웅|작별|잘 자|내일 봐|다음에 봐|뒷모습|사라졌|끊었|끊겼|문이 닫|문을 닫|남겨진|그 시각|한편|연락|통화|전화|답장|메시지|문자|카톡|내려놓/;
-
   // 받침이 있으면 "은", 없으면 "는"을 붙인다. (유진 → 유진은, 유나 → 유나는)
   function addParticle(name) {
     const code = name.charCodeAt(name.length - 1) - 0xac00; // 0xac00 = '가'
@@ -42,7 +37,6 @@ const Plan = (() => {
     steps: plan.steps.map((step) => ({ ...step, actor: step.actor?.trim() || name || "" })),
   });
 
-  const mayBeAlone = (text) => ALONE_CLUES.test(text);
   const isLastStep = (plan) => plan.steps.length === 1;
   const completeStep = (plan) => (isLastStep(plan) ? null : { ...plan, steps: plan.steps.slice(1) });
   const skipToLast = (plan) => ({ ...plan, steps: plan.steps.slice(-1) });
@@ -64,13 +58,11 @@ const Plan = (() => {
     return steps.filter((step) => !done.some((old) => isSame(step, old)));
   }
 
-  // 기다리기, 쳐다보기처럼 제자리에서 맴도는 단계와, AI가 없어도 된다고 답한 단계(needed: false)를 뺀다. 유저와 이어지는 마지막 단계는 남긴다.
-  const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더|다시/;
-  const isIdle = (step) => step.needed === false || IDLE_LABEL.test(step.label);
-  const dropIdle = (steps) => steps.filter((step, i) => i === steps.length - 1 || !isIdle(step));
+  // AI가 없어도 된다고 답한 단계(needed: false)를 뺀다. 유저와 이어지는 마지막 단계는 남긴다.
+  const dropUnneeded = (steps) => steps.filter((step, i) => i === steps.length - 1 || step.needed !== false);
 
   // 단계가 max개를 넘으면 앞에서부터 남기고, 목표에 닿는 마지막 단계는 꼭 넣는다.
   const limitSteps = (steps, max) => (max && steps.length > max ? [...steps.slice(0, max - 1), steps.at(-1)] : steps);
 
-  return { limitSteps, makeTitle, makeOffer, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  return { limitSteps, makeTitle, makeOffer, fillActor, dropUnneeded, dropDone, makeDemo, isLastStep, completeStep, skipToLast };
 })();
