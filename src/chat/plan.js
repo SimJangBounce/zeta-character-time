@@ -65,8 +65,11 @@ const Plan = (() => {
   }
 
   // 기다리기, 쳐다보기처럼 제자리에서 맴도는 단계를 뺀다. 유저와 이어지는 마지막 단계는 남긴다.
-  const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더/;
+  const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더|다시/;
   const dropIdle = (steps) => steps.filter((step, i) => i === steps.length - 1 || !IDLE_LABEL.test(step.label));
 
-  return { makeTitle, makeOffer, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  // 단계가 max개를 넘으면 앞에서부터 남기고, 목표에 닿는 마지막 단계는 꼭 넣는다.
+  const limitSteps = (steps, max) => (max && steps.length > max ? [...steps.slice(0, max - 1), steps.at(-1)] : steps);
+
+  return { limitSteps, makeTitle, makeOffer, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
 })();

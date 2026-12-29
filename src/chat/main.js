@@ -13,10 +13,10 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 5;
+  const RULES = 6;
   // 지문 뒤에 붙여 보내는 부탁. 유저의 말과 행동을 지어내는 것을 줄이고, 답변이 너무 짧지 않게 한다.
   // 지문과 함께 숨긴다. 문구를 바꾸면 아래 dropNote가 여전히 찾아내는지 확인한다.
-  const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다. 각 행동을 충분히 자세히 쓴다.)";
+  const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다. 장소가 바뀌면 이동하는 모습부터 쓴다. 각 행동을 충분히 자세히 쓴다.)";
   const OFFER_NOTICE = "여기서 이야기를 마쳐도 좋아요";
 
   let mode = "idle";
@@ -28,7 +28,7 @@
   let roomId = null;
   let status = { roomId: null, writing: false, finished: 0, usesAi: false }; // 바깥에서 알려 주는 상태
   let notice = ""; // 유저에게 보여 줄 짧은 안내
-  let lastRequest = "check"; // "다시 시도"할 때 쓸 요청
+  let lastRequest = ["check"]; // "다시 시도"할 때 쓸 요청
   let ticket = 0; // AI에게 물을 때마다 1씩 늘린다. 늦게 온 옛 답을 버리는 데 쓴다.
   let sentLines = []; // 숨겨야 할 지문들
   let log = []; // 최근 판단 기록
@@ -144,9 +144,10 @@
 
   // ---------- 계획 세우기 ----------
   // request: check(상황 판단) / afterLast(마지막 단계를 마친 뒤의 상황 판단) / start(유저가 맡김) / another(다른 전개)
-  async function think(request) {
+  // maxSteps: 단계를 몇 개까지 만들 수 있는지. 버튼을 누를수록 목표에 가까워지게 한다. 없으면 AI가 정한다.
+  async function think(request, maxSteps = null) {
     const myTicket = ++ticket;
-    lastRequest = request;
+    lastRequest = [request, maxSteps];
     setMode("thinking");
 
     try {
@@ -159,11 +160,13 @@
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
         const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
-        answer = await ask("makePlan", { input: { request, room, screen, latest, userWords, plan, mind, story, done } });
+        answer = await ask("makePlan", { input: { request, room, screen, latest, userWords, plan, mind, story, done, maxSteps } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
-          const steps = Plan.dropIdle(Plan.dropDone(answer.plan.steps, done));
+          // 마음이 바뀌었으면 다른 이야기가 되므로 단계 수를 묶지 않는다.
+          const limit = answer.mind.will === mind?.will ? maxSteps : null;
+          const steps = Plan.limitSteps(Plan.dropIdle(Plan.dropDone(answer.plan.steps, done)), limit);
           answer.plan = steps.length > 0 ? { ...answer.plan, steps } : plan;
         }
       } else {
@@ -236,12 +239,15 @@
     // 보낸 단계는 항상 뺀다. 답변에 덜 담겼더라도 같은 버튼을 또 띄우면 같은 답변이 반복된다.
     if (!plan.demo) done = [...done, { label, line }].slice(-10);
     // 캐릭터만의 이야기를 한 묶음 마칠 때마다, 더 볼지 다시 묻는다.
-    accepted = Boolean(plan.apart) && !Plan.isLastStep(plan);
+    const wasApart = Boolean(plan.apart);
+    accepted = wasApart && !Plan.isLastStep(plan);
     plan = Plan.completeStep(plan);
     // AI가 있으면 방금 온 답변을 검토해 남은 단계를 고친다.
     // 마지막 단계 뒤에도 정말 유저 차례가 됐는지 확인한다. 아직 혼자라면 새 계획을 세운다.
     if (status.usesAi) {
-      think(plan ? "check" : "afterLast");
+      // 남은 단계는 하나씩 줄기만 한다. 마지막 단계까지 보냈는데도 유저에게 닿지 못했으면 두 단계만 더 준다.
+      if (plan) think("check", plan.steps.length);
+      else think("afterLast", wasApart ? null : 2);
       return;
     }
     saveRoom(Boolean(plan));
@@ -356,7 +362,7 @@
   find("#next").addEventListener("click", play);
   find("#start").addEventListener("click", () => think("start"));
   find("#another").addEventListener("click", () => think("another"));
-  find("#retry").addEventListener("click", () => think(lastRequest));
+  find("#retry").addEventListener("click", () => think(...lastRequest));
   find("#skip").addEventListener("click", () => {
     plan = Plan.skipToLast(plan);
     saveRoom(true);

@@ -66,7 +66,7 @@ const REQUESTS = {
   another: "유저가 지금 계획 말고 다른 전개를 원합니다. 유저가 반응할 수 있는지와 상관없이 목표가 다른 계획을 새로 만드세요.",
 };
 
-function makePrompt({ request, room, screen, latest, plan, mind, story, done }) {
+function makePrompt({ request, room, screen, latest, plan, mind, story, done, maxSteps }) {
   return [
     `# 작품\n${room?.title || "(알 수 없음)"}`,
     `# 캐릭터와 세계관\n${room?.profile || "(알 수 없음)"}`,
@@ -77,7 +77,7 @@ function makePrompt({ request, room, screen, latest, plan, mind, story, done }) 
     `# 직전에 판단한 이야기 위치\n${story ? JSON.stringify(story) : "(없음)"}`,
     `# 현재 계획 (남은 단계)\n${plan ? JSON.stringify(plan) : "(없음)"}`,
     `# 이미 보낸 단계 (다시 쓰지 않는다)\n${done?.length ? JSON.stringify(done) : "(없음)"}`,
-    `# 할 일\n${REQUESTS[request]}`,
+    `# 할 일\n${REQUESTS[request]}${maxSteps ? ` 단계는 최대 ${maxSteps}개까지만 쓴다. 이 안에 목표에 닿아야 한다. will이 직전과 달라졌을 때만 넘겨도 된다.` : ""}`,
   ].join("\n\n");
 }
 
