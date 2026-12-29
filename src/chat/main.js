@@ -318,7 +318,8 @@
       if (myTicket !== ticket) return;
       plan = Plan.fillActor(plan, room?.characters[0]); // 이름 없이 저장된 버튼에도 이름을 붙인다
       showButton();
-    } else if (Plan.mayBeAlone(latest.clues)) {
+    } else if ((saved?.waiting && !saved.plan?.demo) || Plan.mayBeAlone(latest.clues)) {
+      // 버튼이 떠 있던 방은 이미 캐릭터가 혼자였으므로, 단어 단서가 없어도 AI가 새로 판단한다. (예시 체험은 제외)
       think("check");
     } else {
       addLog("마지막 장면에 혼자가 된 단서가 없어요 → AI를 부르지 않음");
