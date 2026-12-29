@@ -13,7 +13,7 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 2;
+  const RULES = 3;
 
   let mode = "idle";
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
@@ -157,9 +157,11 @@
       if (answer.plan) plan = Plan.fillActor(answer.plan, room?.characters[0]);
       saveRoom(Boolean(answer.plan));
       if (status.usesAi) {
-        const result = answer.plan ? "유저가 반응할 수 없는 장면 → 버튼 표시" : "유저가 반응할 수 있는 장면 → 버튼 없음";
+        let result = "유저가 반응할 수 있는 장면 → 버튼 없음";
+        if (answer.plan) result = "캐릭터가 혼자인 장면 → 버튼 표시";
+        else if (answer.showButton) result = "이미 보낸 행동과 겹치는 것뿐 → 버튼 없음";
         if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
-        addLog(`${result} / 마지막 장면: ${answer.viewpoint} 시점 (${answer.reason})`);
+        addLog(`${result} / ${answer.facts} (${answer.reason})`);
       }
       setMode(answer.plan ? "ready" : "idle", !answer.plan && request === "afterLast" ? "이제 당신 차례예요" : "");
     } catch (error) {

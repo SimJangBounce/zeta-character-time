@@ -24,7 +24,7 @@ const PLAN_SCHEMA = object({
     evidence: text,
     nextCondition: text,
   }),
-  replyCheck: text, // 유저가 지금 대답할 수 있는지와 그 근거
+  replyCheck: text, // 유저와 캐릭터가 지금 각각 어디서 무엇을 하는지. 결론은 쓰지 않는다
   viewpoint: { type: "string", enum: ["유저", "캐릭터", "기타"] }, // 방금 답변의 마지막 장면이 누구의 시점인지
   together: { type: "boolean" }, // 유저와 함께 있는지
   newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했는지
@@ -51,8 +51,8 @@ function isUserQuote(quote, userWords) {
 }
 
 const REQUESTS = {
-  check: "상황을 판단하세요. 유저가 지금 대답할 수 없다면 계획을 만들거나 이어 가세요.",
-  afterLast: "계획의 마지막 단계까지 보냈습니다. 유저가 대답할 수 있게 됐는지 판단하세요. 아직 아니라면 새 계획을 만드세요.",
+  check: "상황에 대한 사실을 답하고, 계획을 만들거나 이어 가세요.",
+  afterLast: "계획의 마지막 단계까지 보냈습니다. 상황에 대한 사실을 답하고, 새 계획을 만드세요.",
   start: "유저가 할 말이 없어 이야기를 흐름에 맡겼습니다. 유저가 반응할 수 있는지와 상관없이 계획을 만드세요.",
   another: "유저가 지금 계획 말고 다른 전개를 원합니다. 유저가 반응할 수 있는지와 상관없이 목표가 다른 계획을 새로 만드세요.",
 };
@@ -122,7 +122,14 @@ export async function askClaude(apiKey, input) {
   const answer = JSON.parse(data.content.findLast((block) => block.type === "text").text);
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   const askedByUser = input.request === "start" || input.request === "another";
-  const alone = (askedByUser || !canUserReact(answer, input.userWords)) && steps.length > 0;
-  const { review, story, viewpoint, replyCheck } = answer;
-  return { review, story, viewpoint, reason: replyCheck || "", plan: alone ? { goal: answer.goal, steps } : null };
+  const showButton = askedByUser || !canUserReact(answer, input.userWords);
+  if (showButton && steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
+  const { review, story, replyCheck, viewpoint, together, newContact, blockedQuote } = answer;
+  const facts = [
+    `마지막 장면: ${viewpoint} 시점`,
+    `함께 있음: ${together ? "예" : "아니요"}`,
+    `유저의 마지막 글 뒤 연락: ${newContact ? "예" : "아니요"}`,
+    `반응할 수 없다고 유저가 쓴 글: ${blockedQuote || "없음"}`,
+  ].join(" / ");
+  return { review, story, facts, reason: replyCheck || "", showButton, plan: showButton ? { goal: answer.goal, steps } : null };
 }
