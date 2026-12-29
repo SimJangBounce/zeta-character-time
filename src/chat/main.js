@@ -13,10 +13,13 @@
 
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
-  const RULES = 3;
+  const RULES = 4;
+  const OFFER_NOTICE = "여기서 이야기를 마쳐도 좋아요";
 
   let mode = "idle";
   let plan = null; // 현재 계획. 유저와 대화하는 동안에도 버리지 않고 들고 있는다.
+  let accepted = false; // 관계가 끝난 것 같은데도 유저가 "남은 이야기 보기"를 골랐는지
+  let mind = null; // AI가 판단한 캐릭터의 마음
   let story = null; // AI가 판단한 이야기 위치
   let done = []; // 이 방에서 이미 보낸 단계들. 같은 버튼을 또 만들지 않는 데 쓴다.
   let roomId = null;
@@ -42,7 +45,7 @@
   // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
   async function saveRoom(waiting) {
     const id = roomId;
-    const value = { plan, story, done, waiting, rules: RULES };
+    const value = { plan, accepted, mind, story, done, waiting, rules: RULES };
     // 체험 모드에서는 장면을 판단하지 않았으니 비워 둔다. 나중에 AI를 켜면 새로 확인한다.
     value.seen = status.usesAi ? (await readLatest()).reply : "";
     if (id && id === roomId) ask("save", { key: `room:${id}`, value });
@@ -58,7 +61,7 @@
 
   // 버튼이 왜 뜨거나 안 떴는지 설정 화면에서 볼 수 있게 최근 판단을 남긴다.
   function addLog(text) {
-    log = [{ time: Date.now(), text }, ...log].slice(0, 20);
+    log = [{ time: Date.now(), text }, ...log].slice(0, 30);
     ask("save", { key: "log", value: log });
   }
 
@@ -77,6 +80,9 @@
       button:disabled { opacity: .6; cursor: default; }
       .main { background: #6728ff; border-color: #6728ff; color: #fff; }
       .main:hover { background: #5a1fe6; }
+      /* 유저와 상관없는 캐릭터만의 이야기는 속이 빈 버튼으로 구분한다 */
+      .main.apart { background: #fff; color: #6728ff; }
+      .main.apart:hover { background: #f4f0ff; }
       .tag { margin-right: 6px; padding: 1px 6px; border-radius: 6px; background: #ffffff33; font-size: 11px; }
       .notice, .menu { width: fit-content; margin: 6px auto 0; }
       .menu { display: flex; gap: 4px; padding: 4px; }
@@ -101,16 +107,22 @@
     </div>`;
   const find = (selector) => root.querySelector(selector);
 
+  // 관계가 끝난 것 같으면 행동 버튼 대신, 더 볼지 묻는 버튼을 먼저 띄운다.
+  const isOffer = () => Boolean(plan?.apart) && !accepted;
+  const getTitle = () => (isOffer() ? Plan.makeOffer(plan.steps[0]) : Plan.makeTitle(plan.steps[0]));
+  const showButton = () => setMode("ready", isOffer() ? OFFER_NOTICE : "");
+
   function render() {
     const canStart = mode === "idle" && !status.usesAi;
     find(".bar").hidden = isWriting() || !(canStart || mode === "ready" || mode === "failed");
-    find("#label").textContent = mode === "ready" ? Plan.makeTitle(plan.steps[0]) : "";
+    find("#label").textContent = mode === "ready" ? getTitle() : "";
+    find("#next").classList.toggle("apart", Boolean(plan?.apart));
     find(".tag").hidden = mode !== "ready" || !plan.demo;
     find("#next").hidden = mode !== "ready";
     find("#start").hidden = !canStart;
     find("#retry").hidden = mode !== "failed";
     find("#another").hidden = mode !== "ready" || Boolean(plan.demo); // 예시는 하나뿐이다
-    find("#skip").hidden = mode !== "ready" || Plan.isLastStep(plan);
+    find("#skip").hidden = mode !== "ready" || Plan.isLastStep(plan) || Boolean(plan.apart); // 만나러 가는 이야기가 아니다
     find(".notice").textContent = notice;
     find(".notice").hidden = !notice;
   }
@@ -140,7 +152,7 @@
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
         const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
-        answer = await ask("makePlan", { input: { request, room, screen, latest, userWords, plan, story, done } });
+        answer = await ask("makePlan", { input: { request, room, screen, latest, userWords, plan, mind, story, done } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
@@ -152,18 +164,22 @@
       }
       if (myTicket !== ticket) return; // 그사이 상황이 바뀌었으면 버린다
 
+      mind = answer.mind || null;
       story = answer.story;
       // 유저 차례라고 판단해도 세워 둔 계획은 들고 있다가, 다시 혼자가 되면 고쳐 쓴다.
       if (answer.plan) plan = Plan.fillActor(answer.plan, room?.characters[0]);
+      if (request === "another") accepted = true; // 유저가 이야기를 더 보겠다고 고른 것이다
       saveRoom(Boolean(answer.plan));
       if (status.usesAi) {
         let result = "유저가 반응할 수 있는 장면 → 버튼 없음";
         if (answer.plan) result = "캐릭터가 혼자인 장면 → 버튼 표시";
         else if (answer.showButton) result = "이미 보낸 행동과 겹치는 것뿐 → 버튼 없음";
         if (answer.review) addLog(`답변 검토: ${answer.review.now} / 어긋난 점: ${answer.review.mismatch}`);
+        if (mind) addLog(`캐릭터의 마음: 겉 - ${mind.outer} / 속 - ${mind.inner} / 원하는 것 - ${mind.want} / 관계를 이어 갈 마음 - ${mind.will} (${mind.evidence})`);
         addLog(`${result} / ${answer.facts} (${answer.reason})`);
       }
-      setMode(answer.plan ? "ready" : "idle", !answer.plan && request === "afterLast" ? "이제 당신 차례예요" : "");
+      if (answer.plan) showButton();
+      else setMode("idle", request === "afterLast" ? "이제 당신 차례예요" : "");
     } catch (error) {
       if (myTicket !== ticket) return;
       check.ai = `실패 (${error.message})`;
@@ -181,7 +197,7 @@
   // ---------- 버튼을 눌러 한 단계 진행 ----------
   async function play() {
     const { label, line, motive } = plan.steps[0];
-    const title = Plan.makeTitle(plan.steps[0]);
+    const title = getTitle();
     const startedRoom = roomId;
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
@@ -211,6 +227,8 @@
 
     // 보낸 단계는 항상 뺀다. 답변에 덜 담겼더라도 같은 버튼을 또 띄우면 같은 답변이 반복된다.
     if (!plan.demo) done = [...done, { label, line }].slice(-10);
+    // 캐릭터만의 이야기를 한 묶음 마칠 때마다, 더 볼지 다시 묻는다.
+    accepted = Boolean(plan.apart) && !Plan.isLastStep(plan);
     plan = Plan.completeStep(plan);
     // AI가 있으면 방금 온 답변을 검토해 남은 단계를 고친다.
     // 마지막 단계 뒤에도 정말 유저 차례가 됐는지 확인한다. 아직 혼자라면 새 계획을 세운다.
@@ -249,6 +267,7 @@
   function onUserMessage() {
     interrupted = interrupted || ["ready", "thinking", "failed"].includes(mode);
     ticket += 1;
+    accepted = false;
     setMode("idle");
   }
 
@@ -284,7 +303,7 @@
       const room = await getRoomInfo();
       if (myTicket !== ticket) return;
       plan = Plan.fillActor(plan, room?.characters[0]); // 이름 없이 저장된 버튼에도 이름을 붙인다
-      setMode("ready");
+      showButton();
     } else if (Plan.mayBeAlone(latest.clues)) {
       think("check");
     } else {
@@ -377,6 +396,8 @@
     const saved = await ask("load", { key: `room:${newRoomId}` });
     if (roomId !== newRoomId) return;
     plan = saved?.plan || null;
+    accepted = saved?.accepted || false;
+    mind = saved?.mind || null;
     story = saved?.story || null;
     done = saved?.done || [];
     if (status.usesAi && plan?.demo) plan = null;

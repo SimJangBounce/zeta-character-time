@@ -34,6 +34,8 @@ const Plan = (() => {
 
   // 유저가 할 일로 오해하지 않게 버튼 맨 앞에 캐릭터 이름을 붙인다. 이름을 모르면 행동만 보여 준다.
   const makeTitle = ({ actor, label }) => (actor ? `${actor}: ${label}` : label);
+  // 관계가 끝난 것 같을 때 처음 띄우는 버튼의 글. 여기서 마칠지 더 볼지는 유저가 정한다.
+  const makeOffer = ({ actor }) => (actor ? `${actor}의 남은 이야기 보기` : "남은 이야기 보기");
   // 이름이 비어 있는 단계에는 작품의 첫 번째 캐릭터 이름을 넣는다.
   const fillActor = (plan, name) => ({
     ...plan,
@@ -66,5 +68,5 @@ const Plan = (() => {
   const IDLE_LABEL = /기다리기|흘끗|힐끗|바라보기|쳐다보기|올려다보기|노려보기|확인하기|한 번 더/;
   const dropIdle = (steps) => steps.filter((step, i) => i === steps.length - 1 || !IDLE_LABEL.test(step.label));
 
-  return { makeTitle, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
+  return { makeTitle, makeOffer, fillActor, dropIdle, dropDone, makeDemo, mayBeAlone, isLastStep, completeStep, skipToLast };
 })();

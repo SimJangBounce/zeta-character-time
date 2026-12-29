@@ -4,7 +4,8 @@ const TIMEOUT = 45000;
 const MAX_STEPS = 8; // AI가 지나치게 긴 계획을 만들 때를 위한 안전장치
 
 // AI가 반드시 지켜야 하는 답변 모양. 위에서부터 차례로 채우므로
-// 방금 온 답변을 검토하고(review), 이야기 위치(story)를 정한 다음 단계(steps)를 만든다.
+// 방금 온 답변을 검토하고(review), 캐릭터의 마음(mind)과 이야기 위치(story)를 정한 다음,
+// 거기서 나온 목표(goal)와 단계(steps)를 만든다.
 const text = { type: "string" };
 const object = (properties) => ({
   type: "object",
@@ -17,6 +18,14 @@ const PLAN_SCHEMA = object({
     happened: text, // 방금 답변에서 실제로 일어난 일
     now: text, // 답변이 끝난 순간 캐릭터의 장소, 하는 일, 기분
     mismatch: text, // 남은 단계 중 답변과 어긋나는 점
+  }),
+  mind: object({
+    nature: text, // 성향과 그 근거
+    outer: text, // 겉으로 보이는 태도
+    inner: text, // 속마음
+    want: text, // 캐릭터가 지금 원하는 것
+    evidence: text, // 유저와의 관계를 이어 갈 마음이 어떤지 보여 주는 근거
+    will: { type: "string", enum: ["있음", "흔들림", "없음"] }, // 관계를 이어 갈 마음
   }),
   story: object({
     event: text,
@@ -57,13 +66,14 @@ const REQUESTS = {
   another: "유저가 지금 계획 말고 다른 전개를 원합니다. 유저가 반응할 수 있는지와 상관없이 목표가 다른 계획을 새로 만드세요.",
 };
 
-function makePrompt({ request, room, screen, latest, plan, story, done }) {
+function makePrompt({ request, room, screen, latest, plan, mind, story, done }) {
   return [
     `# 작품\n${room?.title || "(알 수 없음)"}`,
     `# 캐릭터와 세계관\n${room?.profile || "(알 수 없음)"}`,
     `# 지난 대화 (오래된 순서, 일부가 빠졌을 수 있음)\n${room?.messages.slice(-20).join("\n\n") || "(없음)"}`,
     `# 지금 화면의 대화 (가장 정확함, 맨 아래가 최신)\n${screen || "(없음)"}`,
     `# 방금 온 답변 (가장 먼저 검토한다)\n${latest || "(없음)"}`,
+    `# 직전에 판단한 캐릭터의 마음\n${mind ? JSON.stringify(mind) : "(없음)"}`,
     `# 직전에 판단한 이야기 위치\n${story ? JSON.stringify(story) : "(없음)"}`,
     `# 현재 계획 (남은 단계)\n${plan ? JSON.stringify(plan) : "(없음)"}`,
     `# 이미 보낸 단계 (다시 쓰지 않는다)\n${done?.length ? JSON.stringify(done) : "(없음)"}`,
@@ -103,7 +113,7 @@ export async function askClaude(apiKey, input) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 4000,
+        max_tokens: 6000,
         system: guide,
         output_config: { effort: "low", format: { type: "json_schema", schema: PLAN_SCHEMA } },
         messages: [{ role: "user", content: makePrompt(input) }],
@@ -124,12 +134,14 @@ export async function askClaude(apiKey, input) {
   const askedByUser = input.request === "start" || input.request === "another";
   const showButton = askedByUser || !canUserReact(answer, input.userWords);
   if (showButton && steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
-  const { review, story, replyCheck, viewpoint, together, newContact, blockedQuote } = answer;
+  const { review, mind, story, replyCheck, viewpoint, together, newContact, blockedQuote } = answer;
   const facts = [
     `마지막 장면: ${viewpoint} 시점`,
     `함께 있음: ${together ? "예" : "아니요"}`,
     `유저의 마지막 글 뒤 연락: ${newContact ? "예" : "아니요"}`,
     `반응할 수 없다고 유저가 쓴 글: ${blockedQuote || "없음"}`,
   ].join(" / ");
-  return { review, story, facts, reason: replyCheck || "", showButton, plan: showButton ? { goal: answer.goal, steps } : null };
+  // apart: 관계를 이어 갈 마음이 없어서, 유저와 상관없는 캐릭터만의 이야기가 이어진다.
+  const plan = showButton ? { goal: answer.goal, steps, apart: mind.will === "없음" } : null;
+  return { review, mind, story, facts, reason: replyCheck || "", showButton, plan };
 }
