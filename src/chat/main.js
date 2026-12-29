@@ -14,6 +14,8 @@
   const MAX_SAVED_LINES = 300;
   // 버튼을 띄우는 규칙의 번호. 규칙을 바꾸면 1을 올린다. 옛 규칙으로 판단해 저장한 장면은 다시 판단한다.
   const RULES = 4;
+  // 지문 뒤에 붙여 보내는 부탁. 제타가 유저의 말과 행동을 지어내는 것을 줄인다. 지문과 함께 숨긴다.
+  const NOTE = " (유저의 말, 행동, 생각, 연락은 쓰지 않는다.)";
   const OFFER_NOTICE = "여기서 이야기를 마쳐도 좋아요";
 
   let mode = "idle";
@@ -41,6 +43,10 @@
   const isWriting = () => status.writing || Zeta.isWriting();
   const getRoomInfo = () => ask("getRoomInfo").catch(() => null);
 
+  // 붙여 보낸 부탁은 이야기가 아니므로, 대화를 읽을 때 뺀다.
+  const dropNote = (text) => text.replaceAll(NOTE, "");
+  const readScreen = () => Zeta.readScreen().map(dropNote);
+
   // 계획과 함께 "어떤 답변까지 보고 판단했는지(seen)", "버튼을 띄웠는지(waiting)"도 적는다.
   // 새로고침했을 때 AI를 또 부르지 않고 버튼을 되살리는 데 쓴다.
   async function saveRoom(waiting) {
@@ -54,8 +60,8 @@
   // 가장 최근 답변(reply)과, 혼자가 된 단서를 찾을 글(clues: 유저의 마지막 말 포함)을 읽는다.
   async function readLatest() {
     const room = await getRoomInfo();
-    const screen = Zeta.readScreen().slice(-2);
-    const reply = room?.messages.at(-1) || screen.at(-1) || "";
+    const screen = readScreen().slice(-2);
+    const reply = dropNote(room?.messages.at(-1) || "") || screen.at(-1) || "";
     return { reply, clues: [...screen, reply].join("\n") };
   }
 
@@ -147,8 +153,8 @@
       let answer;
       if (status.usesAi) {
         if (plan?.demo) plan = null; // 예시 계획은 이 이야기와 상관없으니 AI에 넘기지 않는다
-        if (room) room.messages = room.messages.map(markOurLine);
-        const turns = Zeta.readScreen();
+        if (room) room.messages = room.messages.map(markOurLine).map(dropNote);
+        const turns = readScreen();
         const screen = turns.join("\n\n");
         const latest = turns.at(-1) || room?.messages.at(-1);
         const userWords = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:")).join("\n");
@@ -198,6 +204,7 @@
   async function play() {
     const { label, line, motive } = plan.steps[0];
     const title = getTitle();
+    const sent = line + NOTE;
     const startedRoom = roomId;
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
@@ -206,11 +213,11 @@
     try {
       // 보내기 전에 적어 둬야 화면에 나타나는 순간 바로 숨길 수 있다.
       // 저장하지 못하면 새로고침한 뒤 지문이 보이게 되므로 아예 보내지 않는다.
-      sentLines = [...new Set([...sentLines, line])].slice(-MAX_SAVED_LINES);
+      sentLines = [...new Set([...sentLines, sent])].slice(-MAX_SAVED_LINES);
       await ask("save", { key: "sentLines", value: sentLines });
-      await Zeta.send(useNarrator ? `@내레이터: ${line}` : `*${line}*`, isReplying);
+      await Zeta.send(useNarrator ? `@내레이터: ${sent}` : `*${sent}*`, isReplying);
       check.send = "성공";
-      addLog(`버튼 누름: ${title} → 보낸 지문: ${line}${motive ? ` (이유: ${motive})` : ""}`);
+      addLog(`버튼 누름: ${title} → 보낸 지문: ${sent}${motive ? ` (이유: ${motive})` : ""}`);
     } catch (error) {
       // 보내지 못한 단계는 그대로 둔다. 다시 누를 수 있다.
       if (check.send !== "성공") check.send = `실패 (${error.message})`;
