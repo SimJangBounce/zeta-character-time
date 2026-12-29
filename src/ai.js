@@ -36,18 +36,22 @@ const PLAN_SCHEMA = object({
   replyCheck: text, // 유저와 캐릭터가 지금 각각 어디서 무엇을 하는지. 결론은 쓰지 않는다
   viewpoint: { type: "string", enum: ["유저", "캐릭터", "기타"] }, // 방금 답변의 마지막 장면이 누구의 시점인지
   together: { type: "boolean" }, // 유저와 함께 있는지
-  newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했는지
+  newContact: { type: "boolean" }, // 유저의 마지막 글 이후 캐릭터가 유저에게 연락했거나 초인종을 눌렀는지
   blockedQuote: text, // 유저가 반응할 수 없다는 근거. 유저가 직접 쓴 글을 그대로 옮긴 것
   goal: text,
-  steps: { type: "array", items: object({ actor: text, change: text, motive: text, label: text, line: text }) },
+  steps: { type: "array", items: object({ actor: text, change: text, needed: { type: "boolean" }, motive: text, label: text, line: text }) },
 });
 
 // 유저가 지금 반응할 수 있는지. AI는 사실만 고르고, 버튼을 띄울지는 여기서 정한다.
 // 반응할 수 있으면 버튼을 띄우지 않는다. 이 기능에서 가장 중요한 규칙이다.
-function canUserReact({ viewpoint, together, newContact, blockedQuote }, userWords) {
+function canUserReact({ viewpoint, together, newContact, blockedQuote }, { userWords, latest }) {
   if (isUserQuote(blockedQuote, userWords)) return false; // 잠들었거나 휴대폰이 꺼졌다. 유저 시점이어도 마찬가지다
-  return viewpoint === "유저" || together || newContact;
+  return viewpoint === "유저" || together || newContact || KNOCK.test(latest || "");
 }
+
+// 문 앞에 온 캐릭터에게 답할지는 유저가 정한다. AI가 놓쳐도 이 말이 답변에 나오면 버튼을 띄우지 않는다.
+// 단어만 보므로 다른 사람이 캐릭터의 집 초인종을 눌러도 걸린다. 유저의 선택을 빼앗는 것보다는 낫다.
+const KNOCK = /초인종|노크|인터폰|벨을 (누|눌)|문을 (똑똑|두드|두들)/;
 
 // AI가 근거로 든 글을 정말 유저가 썼는지 확인한다. 소설이 대신 쓴 "읽씹" 등은 여기서 걸린다.
 // AI가 조금 다르게 옮길 수 있어서, 두 글자씩 잘라 70% 넘게 들어 있으면 맞는 것으로 본다.
@@ -132,13 +136,14 @@ export async function askClaude(apiKey, input) {
   const answer = JSON.parse(data.content.findLast((block) => block.type === "text").text);
   const steps = answer.steps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   const askedByUser = input.request === "start" || input.request === "another";
-  const showButton = askedByUser || !canUserReact(answer, input.userWords);
+  const showButton = askedByUser || !canUserReact(answer, input);
   if (showButton && steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
   const { review, mind, story, replyCheck, viewpoint, together, newContact, blockedQuote } = answer;
   const facts = [
     `마지막 장면: ${viewpoint} 시점`,
     `함께 있음: ${together ? "예" : "아니요"}`,
     `유저의 마지막 글 뒤 연락: ${newContact ? "예" : "아니요"}`,
+    `초인종이나 노크: ${KNOCK.test(input.latest || "") ? "있음" : "없음"}`,
     `반응할 수 없다고 유저가 쓴 글: ${blockedQuote || "없음"}`,
   ].join(" / ");
   // apart: 관계를 이어 갈 마음이 없어서, 유저와 상관없는 캐릭터만의 이야기가 이어진다.
