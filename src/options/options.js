@@ -15,9 +15,7 @@ find("save").addEventListener("click", async () => {
   const apiKey = find("apiKey").value.trim();
   const agreed = find("agreed").checked;
   const enabled = find("enabled").checked;
-  const before = await chrome.storage.local.get({ apiKey: "" });
   await chrome.storage.local.set({ apiKey, agreed, enabled });
-  if (before.apiKey && before.apiKey !== apiKey) await setBalance(null); // 다른 키의 잔액은 쓸 수 없다
 
   if (!apiKey || !agreed || !enabled) {
     find("status").textContent = "저장했어요. 지금은 예시 계획을 씁니다.";
@@ -61,7 +59,7 @@ async function showCost() {
   find("costClick").textContent = cost.click === null ? "아직 없어요" : toText(cost.click);
   find("costToday").textContent = toText(cost.today);
   find("costTotal").textContent = toText(cost.total);
-  find("costLeft").textContent = cost.left === null ? "아래에 지금 잔액을 적어 주세요" : toText(Math.max(0, cost.left));
+  find("costLeft").textContent = toText(cost.left);
 }
 
 find("saveBalance").addEventListener("click", async () => {
@@ -82,7 +80,6 @@ chrome.storage.onChanged.addListener(() => {
 
 find("remove").addEventListener("click", async () => {
   await chrome.storage.local.remove("apiKey");
-  await setBalance(null);
   find("apiKey").value = "";
   find("status").textContent = "키를 지웠어요.";
 });
