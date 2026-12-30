@@ -66,7 +66,7 @@
     return [...new Set(lines)].join("\n").slice(0, MAX_PROFILE);
   }
 
-  // 언리밋은 플롯과 계정 설정이 모두 허용할 때만 참이어야 한다.
+  // 제타의 대화 범위는 이용자의 연령에 따라 달라진다. 성인 기준이 적용되는 유저일 때만 참이어야 한다.
   // 어떤 항목으로 알 수 있는지 아직 확인하지 못해서 항상 세이프로 본다.
   function isUnlimited() {
     return false;
