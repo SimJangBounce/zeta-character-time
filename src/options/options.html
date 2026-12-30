@@ -10,7 +10,7 @@
       section { margin: 20px 0; padding: 4px 20px 16px; border: 1px solid #ddd; border-radius: 12px; }
       h2 { font-size: 16px; }
       label { display: block; margin: 10px 0; }
-      input[type="password"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 10px; font: inherit;
+      input[type="password"] { width: 100%; box-sizing: border-box; padding: 10px; font: inherit;
              border: 1px solid #ccc; border-radius: 8px; }
       button { padding: 10px 20px; border: 0; border-radius: 8px; background: #6728ff; color: #fff;
              font: inherit; cursor: pointer; }
@@ -41,18 +41,10 @@
         <dt>최근 버튼 한 번</dt><dd id="costClick"></dd>
         <dt>오늘 쓴 금액</dt><dd id="costToday"></dd>
         <dt>지금까지 쓴 금액</dt><dd id="costTotal"></dd>
-        <dt>예상 잔액</dt><dd id="costLeft"></dd>
       </dl>
       <p>버튼을 누르지 않아도, 새 답변이 오면 유저 차례인지 확인하느라 요금이 듭니다.
-        Claude는 잔액을 알려 주지 않으므로, 제작자가 확인한 잔액 $4.71에서 이 익스텐션이 쓴 만큼 빼서 짐작합니다.
-        다른 기기나 다른 곳에서 쓴 금액은 빠집니다.
+        이 브라우저에서 쓴 금액만 셉니다. 다른 기기에서 쓴 금액은 빠집니다.
         원화는 1달러를 1,500원으로 어림한 값입니다.</p>
-      <details>
-      <summary>충전했거나 실제 잔액과 다르면 고치기</summary>
-      <label><a href="https://platform.claude.com/settings/billing" target="_blank">결제 페이지</a>에 보이는 잔액 (달러) <input type="number" id="balance" min="0" step="0.01" placeholder="5" /></label>
-      <button id="saveBalance">잔액 저장</button>
-      <p id="balanceStatus" role="status"></p>
-      </details>
     </section>
     <section>
       <h2>최근 판단</h2>

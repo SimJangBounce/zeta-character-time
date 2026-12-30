@@ -1,5 +1,5 @@
 // 설정 화면. API 키, 동의, 켜기/끄기를 저장하고 요금과 최근 판단을 보여 준다.
-import { readCost, setBalance } from "../cost.js";
+import { readCost } from "../cost.js";
 
 const WON = 1500; // 1달러를 원화로 어림할 때 쓰는 값
 const find = (id) => document.getElementById(id);
@@ -59,19 +59,7 @@ async function showCost() {
   find("costClick").textContent = cost.click === null ? "아직 없어요" : toText(cost.click);
   find("costToday").textContent = toText(cost.today);
   find("costTotal").textContent = toText(cost.total);
-  find("costLeft").textContent = toText(cost.left);
 }
-
-find("saveBalance").addEventListener("click", async () => {
-  const balance = find("balance").valueAsNumber;
-  if (!(balance >= 0)) {
-    find("balanceStatus").textContent = "0 이상의 숫자를 적어 주세요.";
-    return;
-  }
-  await setBalance(balance);
-  find("balance").value = "";
-  find("balanceStatus").textContent = "저장했어요. 이제부터 쓴 만큼 빼서 보여 줄게요.";
-});
 
 chrome.storage.onChanged.addListener(() => {
   showLog();
