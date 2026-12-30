@@ -1,6 +1,7 @@
 // 채팅창(iframe)의 부탁을 받아 처리하는 곳.
 // API 키는 여기서만 읽는다. 제타 페이지 안에서 도는 코드에는 넘기지 않는다.
 import { askClaude } from "./ai.js";
+import { addCost } from "./cost.js";
 
 chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
@@ -28,7 +29,7 @@ const handlers = {
   makePlan: async ({ input }) => {
     const apiKey = await getApiKey();
     if (!apiKey) throw new Error("설정에서 API 키를 확인해 주세요");
-    return askClaude(apiKey, input);
+    return askClaude(apiKey, input, (usage) => addCost(usage, input.click));
   },
 };
 

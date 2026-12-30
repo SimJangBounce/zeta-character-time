@@ -145,9 +145,10 @@
   // ---------- 계획 세우기 ----------
   // request: check(상황 판단) / afterLast(마지막 단계를 마친 뒤의 상황 판단) / start(유저가 맡김) / another(다른 전개)
   // maxSteps: 단계를 몇 개까지 만들 수 있는지. 버튼을 누를수록 목표에 가까워지게 한다. 없으면 AI가 정한다.
-  async function think(request, maxSteps = null) {
+  // click: 버튼을 눌러서 생각하는 것이면 누른 시각. 버튼 한 번에 든 요금을 셀 때 쓴다.
+  async function think(request, maxSteps = null, click = 0) {
     const myTicket = ++ticket;
-    lastRequest = [request, maxSteps];
+    lastRequest = [request, maxSteps, click];
     setMode("thinking");
 
     try {
@@ -163,7 +164,7 @@
         const written = [...(room?.messages || []), ...turns].filter((turn) => turn.startsWith("유저:"));
         lastUserWords = written.at(-1) || lastUserWords;
         const userWords = written.join("\n") || lastUserWords;
-        answer = await ask("makePlan", { input: { request, continuing, room, screen, latest, userWords, userRole, plan, mind, story, done, maxSteps } });
+        answer = await ask("makePlan", { input: { request, continuing, room, screen, latest, userWords, userRole, plan, mind, story, done, maxSteps, click } });
         check.ai = "성공";
         if (answer.plan) {
           // 새 단계가 하나도 없으면, 세워 둔 계획의 남은 단계를 그대로 쓴다.
@@ -226,6 +227,7 @@
     const title = getTitle();
     const sent = line + NOTE;
     const startedRoom = roomId;
+    const click = Date.now();
     const finishedBefore = status.finished;
     const isReplying = () => isWriting() || status.finished > finishedBefore;
     setMode("playing");
@@ -262,8 +264,8 @@
     // 마지막 단계 뒤에도 정말 유저 차례가 됐는지 확인한다. 아직 혼자라면 새 계획을 세운다.
     if (status.usesAi) {
       // 남은 단계는 하나씩 줄기만 한다. 마지막 단계까지 보냈는데도 유저에게 닿지 못했으면 두 단계만 더 준다.
-      if (plan) think("check", plan.steps.length);
-      else think("afterLast", wasApart ? null : 2);
+      if (plan) think("check", plan.steps.length, click);
+      else think("afterLast", wasApart ? null : 2, click);
       return;
     }
     saveRoom(Boolean(plan));

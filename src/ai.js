@@ -129,8 +129,8 @@ async function readPrompt(name) {
   return response.text();
 }
 
-// Claude에게 한 번 묻고, 정해 둔 모양의 답을 받는다.
-async function request(apiKey, { system, schema, prompt, maxTokens }) {
+// Claude에게 한 번 묻고, 정해 둔 모양의 답을 받는다. 쓴 토큰 수는 onUsage로 알린다.
+async function request(apiKey, { system, schema, prompt, maxTokens }, onUsage) {
   let response;
   try {
     response = await fetch("https://api.anthropic.com/v1/messages", {
@@ -157,6 +157,7 @@ async function request(apiKey, { system, schema, prompt, maxTokens }) {
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(explainError(response.status, data.error?.message || ""));
+  if (data.usage) onUsage(data.usage); // 아래에서 실패로 처리하더라도 요금은 나온다
   if (data.stop_reason === "refusal") throw new Error("이 장면은 AI가 계획을 만들지 않았어요");
   if (data.stop_reason !== "end_turn") throw new Error("계획이 중간에 끊겼어요");
   // 답변 앞에 생각(thinking) 블록이 올 수 있어서 text 블록을 골라 읽는다.
@@ -164,9 +165,9 @@ async function request(apiKey, { system, schema, prompt, maxTokens }) {
 }
 
 // 같은 질문을 동시에 두 번 한다. 한 번이라도 유저 차례라고 나오면 버튼을 띄우지 않는다.
-async function judge(apiKey, input) {
+async function judge(apiKey, input, onUsage) {
   const question = { system: await readPrompt("judge"), schema: JUDGE_SCHEMA, prompt: makeJudgePrompt(input), maxTokens: 3000 };
-  const answers = await Promise.all([request(apiKey, question), request(apiKey, question)]);
+  const answers = await Promise.all([request(apiKey, question, onUsage), request(apiKey, question, onUsage)]);
   const userTurn = answers.find((answer) => canUserReact(answer, input));
   const { userRole, ending, camera, contact, evidence, unavailable } = userTurn || answers[0];
   const facts = [
@@ -179,11 +180,11 @@ async function judge(apiKey, input) {
   return { userRole, facts: isSplit ? `두 번의 판정이 갈림 / ${facts}` : facts, reason: ending, canReact: Boolean(userTurn) };
 }
 
-export async function askClaude(apiKey, input) {
+export async function askClaude(apiKey, input, onUsage) {
   const askedByUser = input.request === "start" || input.request === "another"; // 유저가 직접 골랐으니 차례를 따지지 않는다
   const { canReact, ...verdict } = askedByUser
     ? { userRole: input.userRole, facts: "유저가 직접 고름", reason: "", canReact: false }
-    : await judge(apiKey, input);
+    : await judge(apiKey, input, onUsage);
   if (canReact) return { ...verdict, mind: input.mind, story: input.story, showButton: false, plan: null };
 
   // 공통 지침은 항상 읽고, 표현 범위는 모드에 맞는 파일만 읽는다.
@@ -193,7 +194,7 @@ export async function askClaude(apiKey, input) {
     schema: PLAN_SCHEMA,
     prompt: makePrompt({ ...input, userRole: verdict.userRole }),
     maxTokens: 6000,
-  });
+  }, onUsage);
   const steps = allSteps.filter((step) => step.label.trim() && step.line.trim()).slice(0, MAX_STEPS);
   if (steps.length === 0) throw new Error("AI가 다음 행동을 만들지 못했어요");
   // apart: 관계를 이어 갈 마음이 없어서, 유저와 상관없는 캐릭터만의 이야기가 이어진다.
