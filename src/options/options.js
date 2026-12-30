@@ -1,14 +1,15 @@
-// 설정 화면. API 키, 동의, 켜기/끄기를 저장하고 요금과 최근 판단을 보여 준다.
+// 설정 화면. API 키, 동의, 켜기/끄기를 저장하고 요금, 최근 판단, 점검 결과를 보여 준다.
 import { readCost } from "../cost.js";
 
 const WON = 1500; // 1달러를 원화로 어림할 때 쓰는 값
 const find = (id) => document.getElementById(id);
 
 async function load() {
-  const saved = await chrome.storage.local.get({ apiKey: "", agreed: false, enabled: true });
+  const saved = await chrome.storage.local.get({ apiKey: "", agreed: false, enabled: true, "chat:useNarrator": true });
   find("apiKey").value = saved.apiKey;
   find("agreed").checked = saved.agreed;
   find("enabled").checked = saved.enabled;
+  find("narrator").checked = saved["chat:useNarrator"];
 }
 
 find("save").addEventListener("click", async () => {
@@ -60,6 +61,15 @@ async function showCost() {
   find("costToday").textContent = toText(cost.today);
   find("costTotal").textContent = toText(cost.total);
 }
+
+// 열려 있는 탭마다 물어본다. 제타 대화방에서 도는 main.js만 답한다.
+find("check").addEventListener("click", async () => {
+  const tabs = await chrome.tabs.query({});
+  const answers = await Promise.all(tabs.map((tab) => chrome.tabs.sendMessage(tab.id, { type: "getReport" }).catch(() => null)));
+  find("report").textContent = answers.filter(Boolean).join("\n\n") || "열려 있는 제타 대화방을 찾지 못했어요. 대화방을 열거나 새로고침(F5)한 뒤 다시 눌러 주세요.";
+});
+
+find("narrator").addEventListener("change", (event) => chrome.storage.local.set({ "chat:useNarrator": event.target.checked }));
 
 chrome.storage.onChanged.addListener(() => {
   showLog();

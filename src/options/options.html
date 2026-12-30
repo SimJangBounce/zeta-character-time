@@ -17,6 +17,7 @@
       dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 20px; }
       dt { color: #666; }
       dd { margin: 0; font-weight: 600; }
+      pre { font: inherit; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
       button.plain { background: #eee; color: #222; }
     </style>
   </head>
@@ -50,6 +51,13 @@
       <h2>최근 판단</h2>
       <p>AI를 켜면 평소에는 버튼이 보이지 않습니다. 버튼이 왜 뜨거나 안 떴는지 여기서 볼 수 있어요.</p>
       <ul id="log"></ul>
+    </section>
+    <section>
+      <h2>점검</h2>
+      <p>버튼이 이상하게 움직일 때 원인을 찾는 곳입니다. 제타 대화방을 열어 둔 채로 눌러 주세요.</p>
+      <button id="check" class="plain">지금 상태 보기</button>
+      <pre id="report" role="status"></pre>
+      <label><input type="checkbox" id="narrator" /> 지문을 내레이터 글로 보내기 (끄면 내 말로 보냅니다)</label>
     </section>
     <script type="module" src="options.js"></script>
   </body>

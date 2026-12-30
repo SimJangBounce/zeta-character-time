@@ -34,7 +34,6 @@
   let ticket = 0; // AI에게 물을 때마다 1씩 늘린다. 늦게 온 옛 답을 버리는 데 쓴다.
   let sentLines = []; // 숨겨야 할 지문들
   let log = []; // 최근 판단 기록
-  let useNarrator = true; // 지문을 내레이터 글로 보낼지
   const check = { send: "아직", reply: "아직", hide: "아직", ai: "아직" }; // 점검 결과
 
   // background.js에 부탁하고 결과를 받는다.
@@ -80,7 +79,7 @@
       :host { position: fixed; left: 0; right: 0; z-index: 9999; pointer-events: none;
               font: 14px/1.5 Pretendard, system-ui, sans-serif; }
       .bar { display: flex; justify-content: center; gap: 6px; padding: 0 12px; margin-top: 6px; }
-      button, .notice, .panel, .menu { pointer-events: auto; border-radius: 16px; background: #fff; color: #222;
+      button, .notice, .menu { pointer-events: auto; border-radius: 16px; background: #fff; color: #222;
               border: 1px solid #ddd; padding: 6px 14px; font: inherit; }
       button { cursor: pointer; }
       button:hover { background: #f4f0ff; }
@@ -94,17 +93,12 @@
       .notice, .menu { width: fit-content; margin: 6px auto 0; }
       .menu { display: flex; gap: 4px; padding: 4px; }
       .menu button { border: 0; }
-      .panel { margin: 0 auto 8px; max-width: 420px; font-size: 13px; white-space: pre-wrap;
-               overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
       [hidden] { display: none !important; }
     </style>
-    <div class="panel" hidden><div id="report"></div>
-      <label><input type="checkbox" id="narrator" checked> 내레이터 글로 보내기</label></div>
     <div class="notice" hidden></div>
     <div class="menu" hidden>
       <button id="another">다른 전개</button>
       <button id="skip">바로 만나러 가기</button>
-      <button id="check">점검</button>
     </div>
     <div class="bar">
       <button class="main" id="next"><span class="tag">예시</span><span id="label"></span></button>
@@ -130,6 +124,7 @@
     find("#retry").hidden = mode !== "failed";
     find("#another").hidden = mode !== "ready" || Boolean(plan.demo); // 예시는 하나뿐이다
     find("#skip").hidden = mode !== "ready" || Plan.isLastStep(plan) || Boolean(plan.apart); // 만나러 가는 이야기가 아니다
+    find("#more").hidden = find("#another").hidden && find("#skip").hidden; // 메뉴에 보여 줄 것이 없다
     find(".notice").textContent = notice;
     find(".notice").hidden = !notice;
   }
@@ -237,6 +232,7 @@
       // 저장하지 못하면 새로고침한 뒤 지문이 보이게 되므로 아예 보내지 않는다.
       sentLines = [...new Set([...sentLines, sent])].slice(-MAX_SAVED_LINES);
       await ask("save", { key: "sentLines", value: sentLines });
+      const useNarrator = (await ask("load", { key: "useNarrator" })) ?? true; // 설정 화면의 "점검"에서 바꾼다
       await Zeta.send(useNarrator ? `@내레이터: ${sent}` : `*${sent}*`, isReplying);
       check.send = "성공";
       addLog(`버튼 누름: ${title} → 보낸 지문: ${sent}${motive ? ` (이유: ${motive})` : ""}`);
@@ -334,20 +330,22 @@
     }
   }
 
-  // ---------- 점검 창 ----------
-  async function toggleReport() {
-    find(".menu").hidden = true;
-    const panel = find(".panel");
-    panel.hidden = !panel.hidden;
-    if (panel.hidden) return;
+  // ---------- 점검 ----------
+  // 설정 화면의 "점검"이 물으면, 이 대화방의 상태를 글로 답한다.
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type !== "getReport") return false;
+    makeReport().then(sendResponse, (error) => sendResponse(`점검하지 못했어요 (${error.message})`));
+    return true; // "답은 조금 뒤에 준다"는 뜻
+  });
 
+  async function makeReport() {
     const room = await getRoomInfo();
     const signals = await ask("getSignals").catch(() => ({}));
     const signalLines = Object.entries(signals).map(([api, values]) => {
       const pairs = Object.entries(values).map(([name, value]) => `${name} = ${value}`);
       return `  ${api}\n    ${pairs.join("\n    ")}`;
     });
-    find("#report").textContent = [
+    return [
       "1. 읽기",
       `  작품: ${room?.title || "못 읽음"}`,
       `  캐릭터: ${room?.characters.join(", ") || "못 읽음"}`,
@@ -377,8 +375,6 @@
     saveRoom(true);
     setMode("ready");
   });
-  find("#check").addEventListener("click", toggleReport);
-  find("#narrator").addEventListener("change", (event) => (useNarrator = event.target.checked));
 
   // ---------- 시작 ----------
   // 버튼 줄을 입력창 바로 위에 둔다. 대화방이 아니면 숨긴다.
@@ -396,7 +392,6 @@
     // 익스텐션을 새로고침하면, 이미 열려 있던 탭의 코드는 연결이 끊겨 아무것도 부탁할 수 없다.
     if (!chrome.runtime?.id) {
       clearInterval(statusTimer);
-      find(".panel").hidden = true;
       setMode("stopped", "익스텐션이 새로고침됐어요. 제타도 새로고침(F5)해 주세요");
       return;
     }
